@@ -1,0 +1,9 @@
+data/
+data_smoke/
+results_smoke/
+*.pt
+.venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+.ipynb_checkpoints/

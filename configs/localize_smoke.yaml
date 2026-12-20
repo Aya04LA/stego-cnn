@@ -1,0 +1,12 @@
+name: localize_smoke
+model: falsunet
+splits_csv: data_smoke/splits.csv
+results_dir: results_smoke
+lr: 1.0e-3
+batch_size: 4
+epochs: 2
+patience: 2
+clean_fraction: 0.25
+min_side: 16
+max_side: 40
+seeds: [0]

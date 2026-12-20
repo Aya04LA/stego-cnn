@@ -1,0 +1,8 @@
+# Tiny synthetic run for CI and laptops: python -m src.build_dataset --config configs/smoke.yaml --synthetic 40
+raw_dir: none
+out_dir: data_smoke
+crop: 64
+seed: 1
+splits: {train: 0.6, val: 0.2, test: 0.2}
+payloads: [1.0, 0.1]
+placements: [random]

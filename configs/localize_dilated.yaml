@@ -1,0 +1,12 @@
+name: localize_dilated
+model: dilated
+splits_csv: data/splits.csv
+results_dir: results
+lr: 1.0e-3
+batch_size: 8
+epochs: 60
+patience: 10
+clean_fraction: 0.25
+min_side: 64
+max_side: 160
+seeds: [0]

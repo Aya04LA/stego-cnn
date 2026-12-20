@@ -1,0 +1,14 @@
+name: cnn_smoke
+model: A1
+splits_csv: data_smoke/splits.csv
+results_dir: results_smoke
+placement: random
+lr: 1.0e-3
+weight_decay: 1.0e-4
+batch_pairs: 8
+patience: 2
+seeds: [0]
+overfit_steps: 150
+curriculum:
+  - {payload: 1.0, epochs: 2}
+  - {payload: 0.1, epochs: 1}

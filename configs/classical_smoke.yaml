@@ -1,0 +1,10 @@
+name: classical_smoke
+splits_csv: data_smoke/splits.csv
+results_dir: results_smoke
+payloads: [1.0, 0.1]
+placement: random
+filters: [kv, d1_h, d1_v, d2_h, d2_v]
+T: 3
+model: logreg            # or svm
+C: 1.0
+seeds: [0]

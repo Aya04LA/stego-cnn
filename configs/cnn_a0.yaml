@@ -1,0 +1,16 @@
+name: cnn_a0
+model: A0
+splits_csv: data/splits.csv
+results_dir: results
+placement: random
+lr: 1.0e-3
+weight_decay: 1.0e-4
+batch_pairs: 16          # 16 cover/stego pairs = batch of 32
+patience: 10
+workers: 0
+seeds: [0, 1, 2]
+overfit_steps: 300
+curriculum:              # train at 100%, fine-tune at 50%, then 10%
+  - {payload: 1.0, epochs: 100}
+  - {payload: 0.5, epochs: 50, lr: 3.0e-4}
+  - {payload: 0.1, epochs: 50, lr: 1.0e-4}

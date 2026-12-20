@@ -1,0 +1,124 @@
+"""Person A analysis: figures and errors by image content and payload.
+
+    python -m src.analysis figures   --splits data/splits.csv --out results/figures
+    python -m src.analysis errors    --runs results/cnn_a1_s0 results/cnn_a2_s0 --out results/errors
+    python -m src.analysis table     --runs results/*_s* --out results/main_table.csv
+
+``figures``: running-example panel, residual histograms cover vs stego, PSNR/SSIM per payload.
+``errors``:  accuracy by payload x texture (smooth / textured) from test_scores_*.csv.
+``table``:   AUC mean +- std over seeds per model and payload.
+"""
+import argparse
+import glob
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from src.cv.spatial import figure_panel, imperceptibility
+from src.filters import KV, residual
+from src.utils import load_gray
+
+
+def _plt():
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    return plt
+
+
+def figures(splits, out, example=None):
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    df = pd.read_csv(splits)
+    test = df[df.split == "test"]
+    # running example: chosen by id before looking at any score (first test source by default)
+    sid = example or sorted(test.source_id.unique())[0]
+    rows = df[df.source_id == sid]
+    cover = load_gray(rows[rows.label == 0].path.iloc[0])
+    st = rows[(rows.label == 1) & (rows.placement == "random")].sort_values("payload")
+    stego = load_gray(st.path.iloc[-1])
+    figure_panel(cover, stego, out / f"running_example_{sid}.png")
+
+    plt = _plt()
+    fig, ax = plt.subplots(figsize=(5, 3.5))
+    bins = np.arange(-6.5, 7.5, 1)
+    for img, lab in ((cover, "cover"), (stego, f"stego {st.payload.iloc[-1]:.0%}")):
+        ax.hist(np.round(residual(img, KV)).ravel(), bins=bins, histtype="step", density=True,
+                label=lab, linewidth=1.5)
+    ax.set_xlabel("rounded KV residual")
+    ax.set_ylabel("density")
+    ax.legend()
+    fig.tight_layout()
+    fig.savefig(out / "residual_hist.png", dpi=150)
+    plt.close(fig)
+
+    recs = []
+    for _, r in test[test.label == 1].iterrows():
+        c = load_gray(test[(test.source_id == r.source_id) & (test.label == 0)].path.iloc[0])
+        recs.append({"payload": r.payload, "placement": r.placement,
+                     **imperceptibility(c, load_gray(r.path))})
+    imp = pd.DataFrame(recs).groupby(["placement", "payload"]).agg(["mean", "std"])
+    imp.to_csv(out / "psnr_ssim.csv")
+    print(imp)
+
+
+def errors(runs, out):
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    frames = []
+    for r in runs:
+        for f in glob.glob(str(Path(r) / "test_scores_*.csv")):
+            d = pd.read_csv(f)
+            d["run"] = Path(r).name
+            frames.append(d)
+    if not frames:
+        raise SystemExit("no test_scores_*.csv found; train with --test first")
+    d = pd.concat(frames)
+    d["correct"] = (d.pred == d.label).astype(float)
+    # covers have payload 0 in the logs of each stage; group by the stage payload
+    tab = d.groupby(["run", "payload", "texture"])["correct"].mean().unstack("texture")
+    tab.to_csv(out / "accuracy_by_payload_texture.csv")
+    print(tab)
+    d[d.correct == 0].to_csv(out / "all_errors.csv", index=False)
+
+
+def table(runs, out):
+    rows = []
+    for r in runs:
+        f = Path(r) / "metrics.csv"
+        if f.exists():
+            m = pd.read_csv(f)
+            m["run"] = Path(r).name
+            rows.append(m)
+    m = pd.concat(rows)
+    col = "test_auc" if "test_auc" in m else "auc"
+    g = m.groupby(["model", "payload"])[col].agg(["mean", "std", "count"]).reset_index()
+    g.to_csv(out, index=False)
+    print(g.to_string(index=False))
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    f = sub.add_parser("figures")
+    f.add_argument("--splits", default="data/splits.csv")
+    f.add_argument("--out", default="results/figures")
+    f.add_argument("--example", default=None)
+    e = sub.add_parser("errors")
+    e.add_argument("--runs", nargs="+", required=True)
+    e.add_argument("--out", default="results/errors")
+    t = sub.add_parser("table")
+    t.add_argument("--runs", nargs="+", required=True)
+    t.add_argument("--out", default="results/main_table.csv")
+    a = ap.parse_args()
+    if a.cmd == "figures":
+        figures(a.splits, a.out, a.example)
+    elif a.cmd == "errors":
+        errors(a.runs, a.out)
+    else:
+        table(a.runs, a.out)
+
+
+if __name__ == "__main__":
+    main()
