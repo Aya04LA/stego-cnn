@@ -6,6 +6,9 @@ detector, CNN detectors A0 → A1 → A2, and an optional localization model ada
 the encoder-decoder (Fals-Unet) idea of El Biach et al. (2021). The RNN track
 (chi-square, block features, LSTM/GRU, robustness) lives in Kaoutar's repository.
 
+**Live demos:** [CNN track](https://stego-cnn.streamlit.app) · [RNN track](https://appapppy-fzye79rncrk8qugws945nx.streamlit.app)  
+**Train on Colab:** [notebooks/train_colab.ipynb](https://colab.research.google.com/github/Aya04LA/stego-cnn/blob/main/notebooks/train_colab.ipynb)
+
 | Research question | Answered here by |
 |---|---|
 | Q1. Detection at 100 / 50 / 10 % payload | `src/train_cnn.py`, `src/cv/classical.py` |
@@ -121,7 +124,7 @@ is filled in until it has been measured.
 | CNN A2 | | | |
 
 ## Deploying the demo
-Streamlit Community Cloud (free): new app → this repository → `app/streamlit_app.py`.
+Live at https://stego-cnn.streamlit.app. Streamlit Community Cloud (free): new app → this repository → `app/streamlit_app.py`.
 `requirements.txt` installs CPU torch. To show a CNN score, commit a small checkpoint
 and set the `STEGO_CNN_CKPT` secret/env var to its path.
 
