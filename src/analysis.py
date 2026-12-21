@@ -92,8 +92,12 @@ def table(runs, out):
             m["run"] = Path(r).name
             rows.append(m)
     m = pd.concat(rows)
-    col = "test_auc" if "test_auc" in m else "auc"
-    g = m.groupby(["model", "payload"])[col].agg(["mean", "std", "count"]).reset_index()
+    # deep models write test_auc (they also log val_auc); baselines write auc on test
+    m["final_auc"] = m["test_auc"] if "test_auc" in m else float("nan")
+    if "auc" in m:
+        m["final_auc"] = m["final_auc"].fillna(m["auc"])
+    g = (m.groupby(["model", "payload"])["final_auc"].agg(["mean", "std", "count"])
+         .reset_index().rename(columns={"mean": "test_auc_mean", "std": "test_auc_std"}))
     g.to_csv(out, index=False)
     print(g.to_string(index=False))
 
