@@ -227,8 +227,8 @@ def test_french_site_has_no_english_left(monkeypatch):
     """Use every tab in French, then look for English words and decimal points."""
     import io
     import re
-    import streamlit as st
     pytest.importorskip("streamlit.testing.v1")
+    import streamlit as st
     photo = (ROOT / "app" / "examples" / "brick.png").read_bytes()
     monkeypatch.setattr(st, "file_uploader", lambda *a, key=None, **k: io.BytesIO(photo)
                         if key in ("hide_up", "an_up", "rev_up") else None)
