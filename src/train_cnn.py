@@ -197,8 +197,8 @@ def run(cfg, seed, cfg_path, do_test=False):
         tag = f"p{int(p * 100):03d}"
         torch.save({"model": cfg["model"], "state": model.state_dict(), "threshold": thr,
                     "payload": p}, run_dir / f"model_{tag}.pt")
-        row = {"model": cfg["model"], "seed": seed, "payload": p, "val_auc": best,
-               "threshold": thr, "params": n_params(model)}
+        row = {"model": cfg["model"], "placement": placement, "seed": seed, "payload": p,
+               "val_auc": best, "threshold": thr, "params": n_params(model)}
         if do_test:
             m = evaluate_test(model, df, cfg, p, thr, device, run_dir, tag, tex_thr)
             row.update({f"test_{k}": v for k, v in m.items()})

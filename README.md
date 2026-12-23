@@ -14,6 +14,7 @@ the encoder-decoder (Fals-Unet) idea of El Biach et al. (2021). The RNN track
 | Q1. Detection at 100 / 50 / 10 % payload | `src/train_cnn.py`, `src/cv/classical.py` |
 | Q2. Do high-pass inputs help a CNN? | A0 (pixels) vs A1 (KV) vs A2 (SRM bank + residual blocks) |
 | Q4. Do deep models beat classical steganalysis? | residual histograms + logistic regression vs CNNs |
+| **The duel:** can a hider use what the detector looks for? | `src/adaptive.py`, `src/duel.py`, [PREDICTIONS.md](PREDICTIONS.md) |
 | Content analysis | accuracy on smooth vs textured images (`src/analysis.py errors`) |
 
 ## Quick start
@@ -41,6 +42,8 @@ Real run (put BOSSbase 1.01 PGMs in `data/raw/`; check its terms of use first):
 python -m src.build_dataset --config configs/dataset.yaml
 python -m src.cv.classical  --config configs/classical.yaml
 python -m src.train_cnn     --config configs/cnn_a0.yaml --test      # then cnn_a1, cnn_a2
+python -m src.adaptive                                              # texture-adaptive twins
+python -m src.duel --config configs/duel.yaml
 python -m src.analysis table  --runs results/*_s* --out results/main_table.csv
 python -m src.analysis errors --runs results/cnn_a1_s0 results/cnn_a2_s0
 python -m src.analysis figures --splits data/splits.csv
@@ -60,6 +63,8 @@ src/
   build_dataset.py  shared: crop, PNG, split by source, stego at 10/50/100 %     [Kaoutar]
   metrics.py        shared: AUC, TPR@5%FPR, threshold on val; pixel F1/MCC/IoU   [Kaoutar]
   utils.py          shared: config, seeds, run folders
+  adaptive.py       shared: texture-adaptive placement (extension, same bit format)
+  duel.py           residual hunter against adaptive hiding, four rounds + control
   cv/spatial.py     bit planes, amplified diff, residuals, texture split, PSNR/SSIM
   cv/classical.py   residual histograms + co-occurrences -> logistic regression / SVM
   models/cnn.py     A0 PlainCNN, A1 StegoCNN (KV), A2 SRMResNet
@@ -80,6 +85,18 @@ The files marked *shared* are identical in both repositories so each runs on its
 = used pixels / total pixels including the header. Placement `random` (permutation from
 the key) or `sequential`. `decode` returns `None` when nothing valid is found and `b""`
 for an empty message. The key is not encryption. Pin NumPy so a seed keeps its order.
+
+### The duel
+The hider fills the most textured quarter of the image first, in an order drawn from the key.
+The texture map comes from `pixel >> 1`, which embedding never changes, so the receiver can
+rebuild it. The hunter then answers: not retrained, retrained, and finally with the map. A
+control gives the same extra features to a hunter of random hiding: if it gains as much as
+round 4 does over round 3, the gain is not specific to adaptive hiding. Optional CNN hunter:
+`python -m src.train_cnn --config configs/cnn_a2_adaptive.yaml --test`.
+
+Our predictions were written before the first BOSSbase run of the duel. Adaptive embedding
+(HUGO, WOW) and detectors that know where changes are likely are both known ideas; this is a
+simple version of our own, tested against our own detectors.
 
 ### CNN design choices
 * Pixels stay in 0..255 before the high-pass filter; filters are fixed buffers, not trained.
@@ -105,8 +122,8 @@ The plan's `DilatedLocalizer` (no downsampling) is the baseline to compare again
 ## Tradeoffs and limitations
 * The CNN sees pixels; Kaoutar's RNN sees hand-made block features. The comparison is
   between two *pipelines*, not only two architectures.
-* LSB replacement only. LSB matching and adaptive embedding are much harder and are
-  listed as extensions.
+* LSB replacement only. LSB matching is much harder and is listed as an
+  extension. Our adaptive placement is still LSB replacement, only at chosen positions.
 * Synthetic images in CI only check that the code runs end to end; they say nothing
   about detection accuracy on real photographs.
 * The smooth/textured threshold is the median texture score of validation covers.

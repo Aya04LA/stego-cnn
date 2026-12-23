@@ -1,0 +1,5 @@
+name: duel
+splits_csv: data/splits_adaptive.csv   # from python -m src.adaptive
+results_dir: results
+payloads: [1.0, 0.5, 0.1]
+n_boot: 1000

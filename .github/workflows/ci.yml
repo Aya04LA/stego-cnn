@@ -16,6 +16,8 @@ jobs:
           python -m src.train_cnn --config configs/cnn_smoke.yaml --overfit 8
           python -m src.train_cnn --config configs/cnn_smoke.yaml --test
           python -m src.cv.classical --config configs/classical_smoke.yaml
+          python -m src.adaptive --splits data_smoke/splits.csv --out-dir data_smoke
+          python -m src.duel --config configs/duel_smoke.yaml
           python -m src.localize --config configs/localize_smoke.yaml --test
           python -m src.analysis figures --splits data_smoke/splits.csv --out results_smoke/figures
           python -m src.analysis errors --runs results_smoke/cnn_smoke_s0 --out results_smoke/errors

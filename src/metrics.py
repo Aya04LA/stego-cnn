@@ -65,3 +65,30 @@ def segmentation_metrics(mask_true, mask_pred):
 def mean_std(values):
     v = np.asarray(values, float)
     return float(v.mean()), float(v.std(ddof=0))
+
+
+def _auc_sorted(cover, stego):
+    """P(stego score > cover score), ties count one half."""
+    c = np.sort(cover)
+    return (np.searchsorted(c, stego, "left") + np.searchsorted(c, stego, "right")).mean() \
+        / (2 * len(c))
+
+
+def compare_auc(cover_a, stego_a, cover_b, stego_b, n_boot=1000, seed=0):
+    """AUC of b minus AUC of a, with a 95 % bootstrap interval over source images.
+
+    Element i of all four arrays must be the same source image. The interval covers the
+    choice of test images only, not the variation between training seeds.
+    """
+    ca, sa, cb, sb = (np.asarray(v, float) for v in (cover_a, stego_a, cover_b, stego_b))
+    if not len(ca) == len(sa) == len(cb) == len(sb):
+        raise ValueError("the four score arrays must cover the same source images")
+    rng = np.random.default_rng(seed)
+    d = np.empty(n_boot)
+    for k in range(n_boot):
+        i = rng.integers(0, len(ca), len(ca))
+        d[k] = _auc_sorted(cb[i], sb[i]) - _auc_sorted(ca[i], sa[i])
+    a, b = _auc_sorted(ca, sa), _auc_sorted(cb, sb)
+    lo, hi = np.percentile(d, [2.5, 97.5])
+    return {"auc_a": float(a), "auc_b": float(b), "diff": float(b - a),
+            "ci_low": float(lo), "ci_high": float(hi)}

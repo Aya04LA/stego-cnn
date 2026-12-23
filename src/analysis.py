@@ -6,7 +6,7 @@
 
 ``figures``: running-example panel, residual histograms cover vs stego, PSNR/SSIM per payload.
 ``errors``:  accuracy by payload x texture (smooth / textured) from test_scores_*.csv.
-``table``:   AUC mean +- std over seeds per model and payload.
+``table``:   AUC mean +- std over seeds per model, payload and placement.
 """
 import argparse
 import glob
@@ -96,7 +96,10 @@ def table(runs, out):
     m["final_auc"] = m["test_auc"] if "test_auc" in m else float("nan")
     if "auc" in m:
         m["final_auc"] = m["final_auc"].fillna(m["auc"])
-    g = (m.groupby(["model", "payload"])["final_auc"].agg(["mean", "std", "count"])
+    if "placement" not in m:
+        m["placement"] = "random"
+    m["placement"] = m["placement"].fillna("random")  # runs that do not log it used random
+    g = (m.groupby(["model", "payload", "placement"])["final_auc"].agg(["mean", "std", "count"])
          .reset_index().rename(columns={"mean": "test_auc_mean", "std": "test_auc_std"}))
     g.to_csv(out, index=False)
     print(g.to_string(index=False))
