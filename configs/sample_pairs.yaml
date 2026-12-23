@@ -1,0 +1,5 @@
+name: sample_pairs
+splits_csv: data/splits.csv
+results_dir: results
+payloads: [1.0, 0.5, 0.1]
+placements: [random, sequential]

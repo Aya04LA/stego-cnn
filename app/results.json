@@ -1,0 +1,22 @@
+{
+  "note": "Test AUC on 300 BOSSbase photos and their versions with hidden data, random placement. Networks: one seed, at most 3 epochs per stage (preliminary).",
+  "detectors": [
+    {"name": "Sample Pairs Analysis (formula, 2003)", "kind": "formula", "auc": {"100": 1.0, "50": 1.0, "10": 0.953}},
+    {"name": "Residual statistics + logistic regression", "kind": "simple model", "auc": {"100": 0.9999, "50": 0.992, "10": 0.788}},
+    {"name": "CNN A2 (7 filters)", "kind": "network", "auc": {"100": 0.993, "50": 0.976, "10": 0.772}},
+    {"name": "CNN A1 (1 filter)", "kind": "network", "auc": {"100": 0.957, "50": 0.895, "10": 0.639}},
+    {"name": "GRU on block features", "kind": "network", "auc": {"100": 0.995, "50": 0.873, "10": 0.587}},
+    {"name": "LSTM on block features", "kind": "network", "auc": {"100": 0.980, "50": 0.798, "10": 0.567}},
+    {"name": "Chi-square (formula, 1999)", "kind": "formula", "auc": {"100": 0.995, "50": 0.776, "10": 0.548}},
+    {"name": "CNN A0 (raw pixels)", "kind": "network", "auc": {"100": 0.507, "50": 0.529, "10": 0.518}}
+  ],
+  "duel_10": {
+    "Residual statistics": {"random": 0.788, "surprised": 0.517, "informed": 0.726},
+    "Sample Pairs Analysis": {"random": 0.953, "surprised": 0.815, "informed": 0.910}
+  },
+  "where": [
+    {"name": "Sample Pairs Analysis, sliding window", "f1": 0.833, "false_marks": 0.016},
+    {"name": "FalsUNetLite (network)", "f1": 0.604, "false_marks": 0.164},
+    {"name": "DilatedLocalizer (network)", "f1": 0.494, "false_marks": 0.275}
+  ]
+}

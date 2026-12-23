@@ -1,0 +1,9 @@
+name: localize_sample_pairs
+model: sample_pairs
+splits_csv: data/splits.csv
+results_dir: results
+windows: [33, 49, 65]
+min_same: [0.0, 0.05, 0.1, 0.15]
+clean_fraction: 0.25
+min_side: 64
+max_side: 160

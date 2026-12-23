@@ -39,12 +39,35 @@ def load_gray(path):
     return img
 
 
+def pyplot():
+    """matplotlib with one quiet style and colour-blind-safe colours for every figure."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    plt.rcParams.update({
+        "axes.prop_cycle": plt.cycler(color=["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac",
+                                             "#008a17", "#6a4ce2", "#ec4647"]),
+        "axes.spines.top": False, "axes.spines.right": False, "axes.edgecolor": "#b5b5b5",
+        "axes.labelcolor": "#191919", "xtick.color": "#5c5c5c", "ytick.color": "#5c5c5c",
+        "axes.grid": False, "grid.color": "#e6e6e6", "grid.linewidth": 0.8, "axes.axisbelow": True,
+        "font.size": 10, "axes.titlesize": 11, "legend.frameon": False, "lines.linewidth": 2})
+    return plt
+
+
 def load_metadata(path):
     return pd.read_csv(path)
 
 
 def file_sha(path, n=12):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()[:n]
+
+
+def sources_sha(splits_csv):
+    """Hash of "which photo is in which split". The adaptive table of the duel has more rows
+    than the usual one, so another file hash, but the same photos in the same splits."""
+    d = pd.read_csv(splits_csv)[["source_id", "split"]].drop_duplicates()
+    text = "|".join(sorted(f"{a},{b}" for a, b in zip(d.source_id, d.split)))
+    return hashlib.sha256(text.encode()).hexdigest()[:12]
 
 
 def environment():
@@ -81,8 +104,31 @@ def make_run_dir(results_dir, name, cfg, seed, splits_csv=None):
             "config": cfg, "environment": environment()}
     if splits_csv and Path(splits_csv).exists():
         meta["splits_sha"] = file_sha(splits_csv)
+        meta["sources_sha"] = sources_sha(splits_csv)
     (run / "run.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
     return run
+
+
+def finished_run(results_dir, name, cfg, seed, splits_csv, tested=False):
+    """metrics.csv of this exact run if it is already complete, else None.
+
+    Same settings and same data split. With ``tested``, it must hold test scores too. This is
+    what lets a notebook cell be run again after a disconnect without losing finished seeds.
+    """
+    run = Path(results_dir) / f"{name}_s{seed}"
+    if not ((run / "metrics.csv").exists() and (run / "run.json").exists()):
+        return None
+    meta = json.loads((run / "run.json").read_text(encoding="utf-8"))
+    paths = ("seeds", "results_dir", "features_cache", "splits_csv")  # these do not change a result
+    old, new = ({k: v for k, v in c.items() if k not in paths}
+                for c in (meta["config"], json.loads(json.dumps(cfg))))
+    if old != new or meta.get("splits_sha") != file_sha(splits_csv):
+        return None
+    m = pd.read_csv(run / "metrics.csv")
+    if tested and not any(c.startswith("test_") for c in m):
+        return None
+    print(f"{run.name}: already finished with these settings, kept (--force trains it again)")
+    return m
 
 
 def finished_runs(patterns):
@@ -98,16 +144,17 @@ def finished_runs(patterns):
     skipped = [Path(r).name for r in runs if Path(r) not in done]
     if skipped:
         print("skipped, no metrics.csv (unfinished, or not a training run):", ", ".join(skipped))
-    splits, budgets = set(), {}
+    metas, budgets = [], {}
     for r in done:
         if (r / "run.json").exists():
             meta = json.loads((r / "run.json").read_text(encoding="utf-8"))
-            splits.add(meta.get("splits_sha"))
+            metas.append(meta)
             budget = [meta["config"].get(k) for k in ("curriculum", "epochs", "patience")]
             if budgets.setdefault(meta["name"], budget) != budget:
                 raise SystemExit(f"{meta['name']}: these runs were trained for different lengths "
                                  "(QUICK and full?); do not average them")
-    if len(splits) > 1:
+    key = "sources_sha" if all("sources_sha" in m for m in metas) else "splits_sha"  # older runs
+    if len({m.get(key) for m in metas}) > 1:
         raise SystemExit("these runs use different data splits; do not put them in one table")
     return done
 

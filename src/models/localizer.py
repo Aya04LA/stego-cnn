@@ -20,6 +20,8 @@ Two models, both ending in one logit per pixel:
     - one sigmoid logit + BCE with pos_weight instead of a 2-class softmax
       (mathematically the same weighted cross-entropy);
     - much smaller widths (32..256 instead of 256..2048), grayscale 256x256.
+  ``with_image=True`` also gives it the photo itself, as the paper does. Hidden data is
+  invisible there, but a pasted or erased region is not.
 """
 import torch
 import torch.nn as nn
@@ -84,13 +86,15 @@ class Up(nn.Module):
 
 
 class FalsUNetLite(nn.Module):
-    def __init__(self, widths=(32, 64, 128, 256), blocks=(2, 2, 2, 2), truncate=3.0):
+    def __init__(self, widths=(32, 64, 128, 256), blocks=(2, 2, 2, 2), truncate=3.0,
+                 with_image=False):
         super().__init__()
+        self.with_image = with_image  # also show the photo itself, as Fals-Unet does
         bank = torch.from_numpy(srm_stack())
         self.register_buffer("hpf", bank.unsqueeze(1))
         self.truncate = truncate
         w = widths
-        self.stem = nn.Sequential(nn.Conv2d(bank.shape[0], w[0], 3, padding=1, bias=False),
+        self.stem = nn.Sequential(nn.Conv2d(bank.shape[0] + with_image, w[0], 3, padding=1, bias=False),
                                   Abs(), nn.BatchNorm2d(w[0]), nn.ReLU())
         self.res1 = stage(w[0], w[0], blocks[0], 1)   # full resolution
         self.res2 = stage(w[0], w[1], blocks[1], 2)   # 1/2
@@ -102,7 +106,10 @@ class FalsUNetLite(nn.Module):
         self.head = nn.Conv2d(w[0], 1, 1)
 
     def forward(self, x):
+        photo = x / 127.5 - 1
         x = torch.clamp(F.conv2d(x, self.hpf, padding=2), -self.truncate, self.truncate)
+        if self.with_image:
+            x = torch.cat([x, photo], dim=1)
         e1 = self.res1(self.stem(x))
         e2 = self.res2(e1)
         e3 = self.res3(e2)

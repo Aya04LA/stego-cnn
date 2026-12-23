@@ -101,7 +101,7 @@ def build(cfg, synthetic=0):
                 msg = rng.bytes(message_length(cover, payload))
                 key = s if placement == "random" else None
                 stego = encode(cover, msg, key)
-                spath = out / "stego" / f"{sid}_{placement}_{int(payload * 100):03d}.png"
+                spath = out / "stego" / f"{sid}_{placement}_{round(payload * 100):03d}.png"
                 cv2.imwrite(str(spath), stego)
                 rows.append([sid, split[sid], spath.as_posix(), 1, float(payload), placement, s])
 

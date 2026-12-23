@@ -17,14 +17,7 @@ import pandas as pd
 
 from src.cv.spatial import figure_panel, imperceptibility
 from src.filters import KV, residual
-from src.utils import finished_runs, load_gray
-
-
-def _plt():
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-    return plt
+from src.utils import finished_runs, load_gray, pyplot
 
 
 def figures(splits, out, example=None):
@@ -40,7 +33,7 @@ def figures(splits, out, example=None):
     stego = load_gray(st.path.iloc[-1])
     figure_panel(cover, stego, out / f"running_example_{sid}.png")
 
-    plt = _plt()
+    plt = pyplot()
     fig, ax = plt.subplots(figsize=(5, 3.5))
     bins = np.arange(-6.5, 7.5, 1)
     for img, lab in ((cover, "cover"), (stego, f"stego {st.payload.iloc[-1]:.0%}")):
@@ -71,9 +64,10 @@ def errors(runs, out):
         for f in glob.glob(str(Path(r) / "test_scores_*.csv")):
             d = pd.read_csv(f)
             d["run"] = Path(r).name
-            frames.append(d)
+            if "texture" in d:  # only the CNN runs log it
+                frames.append(d)
     if not frames:
-        raise SystemExit("no test_scores_*.csv found; train with --test first")
+        raise SystemExit("no CNN test_scores_*.csv found; train with --test first")
     d = pd.concat(frames)
     d["correct"] = (d.pred == d.label).astype(float)
     # covers have payload 0 in the logs of each stage; group by the stage payload
@@ -88,7 +82,10 @@ def table(runs, out):
     for r in finished_runs(runs):
         m = pd.read_csv(r / "metrics.csv")
         m["run"] = r.name
-        rows.append(m)
+        if "payload" in m:  # localization runs have pixel scores, not one AUC per payload
+            rows.append(m)
+    if not rows:
+        raise SystemExit("none of these runs has one AUC per payload")
     m = pd.concat(rows)
     # deep models write test_auc (they also log val_auc); baselines write auc on test
     m["final_auc"] = m["test_auc"] if "test_auc" in m else float("nan")

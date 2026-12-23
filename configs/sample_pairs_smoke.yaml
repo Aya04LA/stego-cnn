@@ -1,0 +1,5 @@
+name: sample_pairs_smoke
+splits_csv: data_smoke/splits.csv
+results_dir: results_smoke
+payloads: [1.0]
+placements: [random]

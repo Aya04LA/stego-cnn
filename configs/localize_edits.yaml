@@ -1,0 +1,13 @@
+name: localize_edits
+task: edits
+model: falsunet
+splits_csv: data/splits.csv
+results_dir: results
+lr: 1.0e-3
+batch_size: 16
+amp: true
+epochs: 40
+patience: 10
+clean_fraction: 0.5
+jpeg_fraction: 0.5
+seeds: [0]

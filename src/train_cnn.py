@@ -22,7 +22,7 @@ from torch.utils.data import DataLoader, Dataset
 from src.cv.spatial import texture_score, texture_split
 from src.metrics import choose_threshold, detection_metrics
 from src.models.cnn import build_model, n_params
-from src.utils import (clear_outputs, copy_config, load_config, load_gray, make_run_dir,
+from src.utils import (clear_outputs, copy_config, finished_run, load_config, load_gray, make_run_dir,
                        seed_everything)
 
 
@@ -172,7 +172,11 @@ def evaluate_test(model, df, cfg, payload, thr, device, run_dir, tag, tex_thr):
     return m
 
 
-def run(cfg, seed, cfg_path, do_test=False):
+def run(cfg, seed, cfg_path, do_test=False, force=False):
+    done = None if force else finished_run(cfg["results_dir"], cfg["name"], cfg, seed,
+                                           cfg["splits_csv"], do_test)
+    if done is not None:
+        return done
     seed_everything(seed)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     df = pd.read_csv(cfg["splits_csv"])
@@ -222,6 +226,7 @@ def main():
     ap.add_argument("--seeds", type=int, nargs="+")
     ap.add_argument("--test", action="store_true", help="also report final test metrics")
     ap.add_argument("--overfit", type=int, default=0, metavar="N_PAIRS")
+    ap.add_argument("--force", action="store_true", help="train again even if this run is finished")
     args = ap.parse_args()
     cfg = load_config(args.config)
     if args.overfit:
@@ -234,7 +239,7 @@ def main():
             raise SystemExit(f"overfit check failed: accuracy {acc:.3f}, needed {need}")
         return
     for s in args.seeds or cfg.get("seeds", [0]):
-        run(cfg, s, args.config, args.test)
+        run(cfg, s, args.config, args.test, args.force)
 
 
 if __name__ == "__main__":

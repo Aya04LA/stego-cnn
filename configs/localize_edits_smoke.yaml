@@ -1,0 +1,12 @@
+name: localize_edits_smoke
+task: edits
+model: falsunet
+splits_csv: data_smoke/splits.csv
+results_dir: results_smoke
+lr: 1.0e-3
+batch_size: 4
+epochs: 1
+patience: 1
+clean_fraction: 0.5
+jpeg_fraction: 0.5
+seeds: [0]

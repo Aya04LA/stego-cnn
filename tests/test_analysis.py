@@ -36,3 +36,20 @@ def test_table_keeps_placements_apart(tmp_path):
     assert np.isclose(got["random"], 0.8) and np.isclose(got["adaptive"], 0.5)
     table([tmp_path / "cnn_a2_s0"], out)  # only old runs
     assert pd.read_csv(out).placement.tolist() == ["random"]
+
+
+def test_report_figures(tmp_path, monkeypatch):
+    import torch
+    from src.build_dataset import build
+    from src.cv import figures as cv_figures
+    from src.models.localizer import LOCALIZERS
+    build({"out_dir": str(tmp_path), "seed": 0, "crop": 192, "payloads": [1.0],
+           "placements": ["random"], "splits": {"train": 0.2, "val": 0.2, "test": 0.6}}, synthetic=5)
+    torch.save({"model": "dilated", "state": LOCALIZERS["dilated"]().state_dict(), "threshold": 0.5},
+               tmp_path / "loc.pt")
+    monkeypatch.setattr("sys.argv", ["x", "--splits", str(tmp_path / "splits.csv"), "--out",
+                                     str(tmp_path / "f"), "--localizer", str(tmp_path / "loc.pt")])
+    cv_figures.main()
+    assert {p.name for p in (tmp_path / "f").iterdir()} == {
+        "bit_planes.png", "srm_residuals.png", "texture_map.png", "cooccurrence.png",
+        "localization_example.png"}

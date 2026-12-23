@@ -5,9 +5,10 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from src.demo import (EXAMPLES, PAYLOADS, hide_random, load_card, load_example, model_view,
-                      outcome, verdict)
+from src.demo import (EXAMPLES, PAYLOADS, found, hide_in_area, hide_random, load_card, load_example,
+                      model_view, outcome, read_photo, verdict)
 from src.stego import decode, message_length
+from src.utils import finished_run, make_run_dir
 
 ROOT = Path(__file__).resolve().parents[1]
 CARD = load_card(ROOT / "models" / "card.json")
@@ -70,3 +71,133 @@ def test_app_example_button():
     assert not app.exception
     says = [m.value for m in app.metric if m.label.endswith("says")]
     assert says == ["cover", "stego"]
+
+
+def test_uploads_that_cannot_be_used_are_refused():
+    import io
+    from PIL import Image
+
+    def png(im, **kw):
+        b = io.BytesIO()
+        im.save(b, "PNG", **kw)
+        return io.BytesIO(b.getvalue())
+
+    gray = np.random.default_rng(0).integers(0, 255, (20, 30), np.uint8)
+    img, converted = read_photo(png(Image.fromarray(gray)))
+    assert np.array_equal(img, gray) and not converted
+    rgb, converted = read_photo(png(Image.fromarray(np.stack([gray] * 3, -1))))
+    assert np.array_equal(rgb, gray) and converted
+    bad = [io.BytesIO(b"not an image"), io.BytesIO(b""), io.BytesIO(png(Image.fromarray(gray)).getvalue()[:60]),
+           png(Image.fromarray(gray.astype(np.uint16) * 257)), png(Image.new("L", (14000, 14000)))]
+    for f in bad:  # a 16-bit photo would silently turn white
+        with pytest.raises(ValueError, match="image"):
+            read_photo(f)
+
+
+def test_hide_in_area_and_found():
+    img = load_example(ROOT / "app" / "examples", "Brick wall")
+    stego, area = hide_in_area(img, 112)
+    assert area.sum() == 112 * 112 and not (stego != img)[~area].any()
+    assert (stego != img)[area].mean() == pytest.approx(0.5, abs=0.03)
+    same, none = hide_in_area(img, 0)
+    assert np.array_equal(same, img) and not none.any()
+    assert found(area, area) == (1.0, 0.0) and found(area, ~area) == (0.0, 1.0)
+
+
+def test_finished_run_is_kept_only_if_nothing_changed(tmp_path):
+    splits = tmp_path / "splits.csv"
+    splits.write_text("source_id,split\na,train\n")
+    cfg = {"epochs": 2}
+    args = (str(tmp_path), "m", cfg, 0, str(splits))
+    assert finished_run(*args) is None
+    run = make_run_dir(str(tmp_path), "m", cfg, 0, str(splits))
+    assert finished_run(*args) is None  # started, not finished
+    (run / "metrics.csv").write_text("val_auc\n0.5\n")
+    assert finished_run(*args) is not None
+    assert finished_run(*args, tested=True) is None  # no test scores yet
+    assert finished_run(str(tmp_path), "m", {"epochs": 3}, 0, str(splits)) is None
+    splits.write_text("source_id,split\na,test\n")
+    assert finished_run(*args) is None
+
+
+def test_app_reveals_what_it_hid_and_survives_a_bad_file(monkeypatch):
+    """One tab with a problem must not empty the others, and no tab asks for a key."""
+    st_test = pytest.importorskip("streamlit.testing.v1")
+    import io
+    import streamlit as st
+    from PIL import Image
+    photo = load_example(ROOT / "app" / "examples", "Brick wall")
+    b = io.BytesIO()
+    Image.fromarray(photo).save(b, "PNG")
+    files, saved = {"hide_up": b.getvalue(), "an_up": b.getvalue()}, []
+    monkeypatch.setattr(st, "file_uploader",
+                        lambda *a, key=None, **k: io.BytesIO(files[key]) if key in files else None)
+    monkeypatch.setattr(st, "download_button", lambda label, data, *a, **k: saved.append(data))
+    app = st_test.AppTest.from_file(str(ROOT / "app" / "streamlit_app.py"), default_timeout=120)
+    app.run()
+    assert not app.text_input
+    app.text_area[0].set_value("bonjour \u00e9t\u00e9").run()
+    next(x for x in app.button if x.label == "Hide message").click().run()
+    files["rev_up"], files["hide_up"] = saved[-1], b"broken"
+    app.run()
+    assert not app.exception
+    assert any(c.value == "bonjour \u00e9t\u00e9" for c in app.code)
+    assert any("could not be read" in e.value for e in app.error)
+    assert any(m.label.endswith("says") for m in app.metric)
+
+
+def test_app_where_tab():
+    st_test = pytest.importorskip("streamlit.testing.v1")
+    app = st_test.AppTest.from_file(str(ROOT / "app" / "streamlit_app.py"), default_timeout=120)
+    app.run()
+    app.radio(key="where_photo").set_value("Brick wall")
+    next(b for b in app.button if b.label == "Hide and find").click().run()
+    assert not app.exception
+    assert sum("of the area" in m.value for m in app.markdown) == 2
+    next(x for x in app.radio if x.label == "Size of the area").set_value("Hide nothing")
+    next(b for b in app.button if b.label == "Hide and find").click().run()
+    assert not app.exception
+    assert sum("Nothing is hidden" in m.value for m in app.markdown) == 2
+
+
+def test_app_edited_tab():
+    st_test = pytest.importorskip("streamlit.testing.v1")
+    if not (ROOT / "models" / "edits.pt").exists():
+        pytest.skip("the edited-photo network is not trained yet")
+    app = st_test.AppTest.from_file(str(ROOT / "app" / "streamlit_app.py"), default_timeout=120)
+    app.run()
+    next(b for b in app.button if b.label == "Edit and check").click().run()
+    assert not app.exception
+    assert [m.label for m in app.metric] == ["Network says"] * 2
+
+
+def test_report_page_numbers_match_the_readme():
+    """The site and the README must not tell two different stories."""
+    import json
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    d = json.loads((ROOT / "app" / "results.json").read_text(encoding="utf-8"))
+    rows = {r["name"].split(" (")[0].split(" on ")[0]: r["auc"] for r in d["detectors"]}
+    checked = 0
+    for line in readme.splitlines():
+        cells = [c.strip(" *") for c in line.strip("|").split("|")]
+        for name, auc in rows.items():
+            if len(cells) == 5 and "%" not in line and cells[0].startswith(name.split(" + ")[0]) and cells[1][:1].isdigit():
+                assert [float(c) for c in cells[1:4]] == [auc["100"], auc["50"], auc["10"]], name
+                checked += 1
+    assert checked >= 4
+
+
+def test_app_report_tab():
+    st_test = pytest.importorskip("streamlit.testing.v1")
+    app = st_test.AppTest.from_file(str(ROOT / "app" / "streamlit_app.py"), default_timeout=120)
+    app.run()
+    app.radio(key="report_payload").set_value("100 %").run()
+    assert not app.exception
+    assert any("one page" in h.value for h in app.header)
+
+
+def test_public_explainer_has_no_private_notes():
+    page = (ROOT / "app" / "how_it_works.html").read_text(encoding="utf-8")
+    assert "0.953" in page and "0.788" in page
+    for private in ("Questions the professor", "10-minute talk", "AI tools"):
+        assert private not in page

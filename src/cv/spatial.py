@@ -8,12 +8,8 @@ import cv2
 import numpy as np
 from skimage.metrics import peak_signal_noise_ratio, structural_similarity
 
+from src.cv.spatial_view import bit_plane
 from src.filters import KV, SRM_BANK, residual
-
-
-def bit_plane(img, k=0):
-    """Bit plane k (0 = LSB) scaled to 0/255 for display."""
-    return (((img >> k) & 1) * 255).astype(np.uint8)
 
 
 def amplified_difference(cover, stego, gain=127):

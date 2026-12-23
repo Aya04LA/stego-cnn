@@ -15,6 +15,7 @@ the encoder-decoder (Fals-Unet) idea of El Biach et al. (2021). The RNN track
 | Q2. Do high-pass inputs help a CNN? | A0 (pixels) vs A1 (KV); A2 (SRM bank, residual blocks, larger network) as a package |
 | Q4. Do deep models beat classical steganalysis? | residual histograms + logistic regression vs CNNs |
 | **The duel:** can a hider use what the detector looks for? | `src/adaptive.py`, `src/duel.py`, [PREDICTIONS.md](PREDICTIONS.md) |
+| Where is the hidden data? (In progress: was a photo edited, and where?) | `src/localize.py`, `src/cv/sample_pairs.py`, `src/edits.py` |
 | Content analysis | accuracy on smooth vs textured images (`src/analysis.py errors`) |
 
 ## Quick start
@@ -47,7 +48,9 @@ python -m src.duel --config configs/duel.yaml
 python -m src.analysis table  --runs results/*_s* --out results/main_table.csv
 python -m src.analysis errors --runs results/cnn_a1_s0 results/cnn_a2_s0
 python -m src.analysis figures --splits data/splits.csv
-python -m src.localize --config configs/localize_falsunet.yaml --test   # optional (6b)
+python -m src.cv.sample_pairs --config configs/sample_pairs.yaml      # then sample_pairs_duel
+python -m src.localize --config configs/localize_falsunet.yaml --test   # then localize_sample_pairs
+python -m src.localize --config configs/localize_edits_image.yaml --test # edited photos
 streamlit run app/streamlit_app.py
 ```
 
@@ -67,15 +70,20 @@ src/
   adaptive.py       shared: texture-adaptive placement (extension, same bit format)
   duel.py           residual hunter against adaptive hiding, four rounds + control
   cv/spatial.py     bit planes, amplified diff, residuals, texture split, PSNR/SSIM
+  cv/sample_pairs.py  shared: Sample Pairs Analysis and its map of the hidden data  [Kaoutar]
+  cv/chisquare.py   shared: chi-square attack and block map                     [Kaoutar]
+  cv/figures.py     figures for the vision report
   cv/classical.py   residual histograms + co-occurrences -> logistic regression / SVM
   models/cnn.py     A0 PlainCNN, A1 StegoCNN (KV), A2 SRMResNet
   models/localizer.py  DilatedLocalizer, FalsUNetLite (+ weighted BCE)
   train_cnn.py      pair batches, curriculum, early stopping on val AUC, error logs
   localize.py       region embedding with known masks, localization training/eval
+  edits.py          photos with a pasted, copied or erased region and its mask
   gradcam.py        Grad-CAM on the full-resolution first layer
   analysis.py       figures, accuracy by payload x texture, mean +- std table
-app/streamlit_app.py  Try an example / Hide / Reveal / Analyze (CNN score + Grad-CAM)
-models/               checkpoint used by the demo and its facts (card.json)
+app/                  demo site: examples, maps, hide, reveal, analyze, live explainer, short report
+  results.json        the numbers shown on the site (a test compares them with this README)
+models/               checkpoints used by the demo and their facts (*.json)
 configs/              one YAML per experiment
 tests/                pytest: stego round-trips, split leakage, metrics, model shapes, overfit
 ```
@@ -136,8 +144,8 @@ The plan's `DilatedLocalizer` (no downsampling) is the baseline to compare again
   neighbouring files can fall in train and test. We did not check for similar shots.
 * The test images were already scored by short check runs. No design choice may be made from
   those scores.
-* RS analysis and Sample Pairs Analysis are made for LSB replacement and may beat all our
-  detectors. We did not test them.
+* Sample Pairs Analysis beats all our trained detectors. It is made for LSB replacement and is not
+  reliable on very textured photos. RS analysis, from the same family, was not tested.
 * Grad-CAM shows which regions influenced the score, not where the message is.
 * The smooth/textured threshold is the median texture score of validation covers.
 
@@ -147,6 +155,7 @@ Test AUC on 300 BOSSbase images and their stego versions, random placement.
 
 | Model | 100 % | 50 % | 10 % | Status |
 |---|---|---|---|---|
+| **Sample Pairs Analysis (2003), no training** | **1.000** | **1.000** | **0.953** | no training |
 | Residual histograms + logistic regression | 0.9999 | 0.992 | 0.788 | no training seed, so no spread |
 | CNN A0 | 0.507 | 0.529 | 0.518 | **preliminary** |
 | CNN A1 | 0.957 | 0.895 | 0.639 | **preliminary** |
@@ -154,6 +163,25 @@ Test AUC on 300 BOSSbase images and their stego versions, random placement.
 
 *Preliminary* = one seed, at most 3 epochs per stage. In these short runs the simple baseline is
 ahead of every CNN. The full runs (3 seeds, mean ± std) will replace these rows.
+
+**The strongest detector is not one of our networks.** Sample Pairs Analysis (Dumitrescu et al., 2003)
+is a formula made for LSB replacement. It needs no training and reaches 0.953 [0.935, 0.971] at 10 %,
+far above everything we trained (best: 0.788). We added it after the other results, when a review
+asked for it. When the hiding rule is known, the right statistic beats learning here. It says nothing
+about other rules, such as LSB matching, that this formula was not made for.
+
+### Finding where the data is
+
+Test photos with random bits in one rectangle (a quarter of the photos stay clean). Threshold and
+window were chosen on validation.
+
+| Method | Pixel F1 | MCC | Clean pixels wrongly marked | Status |
+|---|---|---|---|---|
+| Sample Pairs Analysis in a sliding window (ours) | **0.833** | 0.793 | 1.6 % | no training |
+| FalsUNetLite | 0.604 | 0.504 | 16.4 % | **preliminary**, 3 epochs |
+| DilatedLocalizer | 0.494 | 0.360 | 27.5 % | **preliminary**, 3 epochs |
+
+Marking every pixel would give an F1 of about 0.32.
 
 ### The duel, residual hunter at 10 % payload
 
@@ -174,10 +202,20 @@ P1, P2 and P3 are confirmed (intervals in [PREDICTIONS.md](PREDICTIONS.md)).
   payload and against our detectors, texture is still the safer place, but far less safe than
   round 2 suggests.
 
+### The duel again, with Sample Pairs Analysis (exploratory, run after the predictions)
+
+| Hunter at 10 % payload | Random hiding | Hiding in texture |
+|---|---|---|
+| Whole image | 0.953 | 0.815 |
+| Textured quarter only | 0.658 | 0.910 |
+
+The story survives a much stronger hunter: texture hides the message (-0.138 [-0.156, -0.117]), and
+knowing the map recovers most of the loss. Best against best, texture is still a little safer:
+-0.044 [-0.069, -0.018].
 ## Deploying the demo
 Live at https://stego-cnn.streamlit.app. Streamlit Community Cloud (free): new app → this repository → `app/streamlit_app.py`.
 `requirements.txt` installs CPU torch. The score comes from `models/cnn.pt`, a **preliminary** A2
-described in `models/card.json`; set `STEGO_CNN_CKPT` to try another checkpoint. The three photos in
+described in `models/card.json`; set `STEGO_CNN_CKPT` to try another checkpoint. The photos in
 `app/examples/` are CC0 crops from scikit-image, not BOSSbase images.
 
 ## Credits
@@ -186,6 +224,7 @@ described in `models/card.json`; set `STEGO_CNN_CKPT` to try another checkpoint.
   https://doi.org/10.1007/s11042-020-10158-3
 * Pevný, Filler & Bas (2010, HUGO); Holub & Fridrich (2012, WOW): hiding in texture.
   Tang et al. (2014); Denemark et al. (2014): detectors that know the likely positions.
+* Dumitrescu, Wu & Wang (2003), *Detection of LSB steganography via sample pair analysis*.
 * Westfeld & Pfitzmann (1999); Fridrich & Kodovsky (2012, SRM); Ye, Ni & Yi (2017);
   Boroumand, Chen & Fridrich (2019, SRNet). Check each reference before citing.
 * Dataset: BOSSbase 1.01 (not redistributed here).

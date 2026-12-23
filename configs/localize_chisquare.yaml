@@ -1,0 +1,8 @@
+name: localize_chisquare
+model: chisquare
+splits_csv: data/splits.csv
+results_dir: results
+blocks: [16, 32]
+clean_fraction: 0.25
+min_side: 64
+max_side: 160

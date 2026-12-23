@@ -2,7 +2,8 @@
 
     streamlit run app/streamlit_app.py
 
-Tabs: Try an example, Hide, Reveal, Analyze (LSB plane, KV residual, CNN score + Grad-CAM).
+Tabs: How it works (live explainer), Report (the project in one page), Try an example, Where is it? (maps of the hidden data), Edited photo? (edited regions),
+Hide, Reveal, Analyze (LSB plane, KV residual, maps, CNN score + Grad-CAM).
 The score uses models/cnn.pt (facts in models/card.json). Set STEGO_CNN_CKPT to use another
 model_pXXX.pt from src.train_cnn.
 """
@@ -16,16 +17,23 @@ import streamlit as st
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
+sys.path[:0] = [str(ROOT), str(ROOT / "app")]
 
 from src.cv.spatial import bit_plane, local_variance  # noqa: E402
 from src.filters import KV, residual  # noqa: E402
-from src.demo import (EXAMPLES, PAYLOADS, hide_random, load_card, load_example,  # noqa: E402
-                      model_view, outcome, verdict)
+from src.cv.sample_pairs import MAP_THRESHOLD, usage, usage_map  # noqa: E402
+from src.demo import (EXAMPLES, PAYLOADS, found, hide_in_area, hide_random, load_card,  # noqa: E402
+                      load_example, model_view, outcome, outline, read_photo, tint, verdict)
+from src.edits import make_edit  # noqa: E402
 from src.stego import capacity, decode, encode  # noqa: E402
 
 CKPT = Path(os.environ.get("STEGO_CNN_CKPT") or ROOT / "models" / "cnn.pt")
 CARD = load_card(ROOT / "models" / "card.json")
+LOCALIZER, EDITS = ROOT / "models" / "localizer.pt", ROOT / "models" / "edits.pt"
+AREAS = {"Small": 64, "Medium": 112, "Large": 160, "Hide nothing": 0}
+EDIT_PHOTOS = {"Coffee": "coffee.png", "Cat": "cat.png", "Brick wall": "brick.png"}
+EDIT_KINDS = {"Paste from another photo": "splice", "Copy a part of the photo": "copy-move",
+              "Erase a part": "removal"}
 
 st.set_page_config(page_title="LSB Stego · CNN", layout="wide")
 
@@ -33,52 +41,67 @@ st.set_page_config(page_title="LSB Stego · CNN", layout="wide")
 # reduced-transparency fallbacks.
 st.markdown("""
 <style>
-html, body, [class*="css"] { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
-h1 { letter-spacing: -0.02em; line-height: 1.05; font-weight: 700; }
-h2, h3 { letter-spacing: -0.01em; line-height: 1.15; }
+@import url('https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600&display=swap');
+.stApp, .stApp p, .stApp label, .stApp li, .stApp h1, .stApp h2, .stApp h3, .stApp button,
+.stApp [data-testid="stMetricValue"], .stApp [data-testid="stCaptionContainer"] {
+  font-family: Literata, Georgia, serif; }
+.block-container { max-width: 1180px; padding-top: 3.2rem; }
+h1 { font-size: clamp(2rem, 4vw, 3rem) !important; letter-spacing: -0.02em; line-height: 1.05; font-weight: 600; }
+h2, h3 { letter-spacing: -0.012em; line-height: 1.15; font-weight: 600; }
 p, li, label { line-height: 1.5; }
+.stTabs [data-baseweb="tab-list"] { gap: 1.4rem; }
+.stTabs [data-baseweb="tab"] p { font-size: 1.05rem; }
+[data-testid="stImage"], [data-testid="stImage"] > div { width: 100%; }
+[data-testid="stImage"] img { width: 100% !important; border-radius: 4px; }
+[data-testid="stMetricValue"] { font-size: 2rem; font-weight: 600; letter-spacing: -0.02em; }
 .stButton > button, .stDownloadButton > button {
-  border-radius: 10px; transition: transform 100ms ease-out;
+  border-radius: 8px; min-height: 44px; transition: transform 100ms ease-out;
 }
 .stButton > button:active, .stDownloadButton > button:active { transform: scale(0.97); }
-.note {
-  padding: .75rem 1rem; border-radius: 12px;
-  background: rgba(255, 196, 0, .12); border: 1px solid rgba(255, 196, 0, .35);
-  backdrop-filter: blur(12px) saturate(160%);
-}
+.note { padding: .7rem 1rem; border-radius: 8px; background: #f4f4f2; color: #10131a; }
 @media (prefers-reduced-motion: reduce) {
   .stButton > button, .stDownloadButton > button { transition: none; }
   .stButton > button:active, .stDownloadButton > button:active { transform: none; }
 }
-@media (prefers-reduced-transparency: reduce) {
-  .note { backdrop-filter: none; background: #fff6d6; }
-}
-@media (prefers-contrast: more) { .note { border: 2px solid #8a6d00; } }
+@media (prefers-contrast: more) { .note { border: 2px solid #10131a; } }
 </style>
 """, unsafe_allow_html=True)
 
 
-def to_gray(file):
-    """Return (uint8 grayscale array, was_converted)."""
-    im = Image.open(file)
-    converted = im.mode != "L"
-    return np.array(im.convert("L"), dtype=np.uint8), converted
+PHOTOS = ["png", "pgm", "bmp", "tif", "tiff", "jpg", "jpeg"]
+MIN_PIXELS = 200  # the header and CRC need 96 bits
+KEY = 42  # fixed: it spreads the message over the photo, and both tabs must agree on it
+
+
+def upload(label, key, types, note="Converted to grayscale."):
+    """File picker that returns a grayscale array, or None with a message if it cannot be read."""
+    f = st.file_uploader(label, type=types, key=key)
+    if f is None:
+        return None
+    try:
+        img, converted = read_photo(f)
+    except ValueError as e:
+        st.error(str(e))
+        return None
+    if converted:
+        st.info(note)
+    return img
+
+
+def show_map(col, title, img, strength, truth, marked):
+    """One map: the photo tinted red where the method points, the true area outlined in blue."""
+    col.image(outline(tint(img, strength), truth), caption=title, width="stretch")
+    hit, extra = found(truth, marked)
+    if truth.any():
+        col.write(f"Found **{hit:.0%}** of the area. Wrongly marked **{extra:.0%}** of the rest.")
+    else:
+        col.write(f"Nothing is hidden. Wrongly marked **{extra:.0%}** of the photo.")
 
 
 def png_bytes(arr):
     buf = io.BytesIO()
     Image.fromarray(arr).save(buf, format="PNG")
     return buf.getvalue()
-
-
-def parse_key(text):
-    text = text.strip()
-    if not text:
-        return None
-    if not text.lstrip("-").isdigit():
-        st.error("The key must be a whole number (or empty for sequential placement).")
-        st.stop()
-    return int(text)
 
 
 @st.cache_resource
@@ -90,6 +113,20 @@ def load_cnn(path):
     m.load_state_dict(ck["state"])
     m.eval()
     return m, ck
+
+
+@st.cache_resource
+def load_map_model(path):
+    from src.localize import load_localizer
+    return load_localizer(path)
+
+
+def edit_check(img):
+    """(probability per pixel, image score, checkpoint) from the edited-photo network."""
+    from src.localize import image_scores, probability_map
+    model, ck = load_map_model(str(EDITS))
+    prob = probability_map(model, img)
+    return prob, float(image_scores(prob[None])[0]), ck
 
 
 def model_note():
@@ -106,12 +143,17 @@ def cnn_score(img):
         return float(model(x).item()), ck["threshold"]
 
 
-st.title("LSB steganography & steganalysis")
+st.title("Hidden data in photos: Aya’s detectors")
 st.markdown('<div class="note">Experimental detector, tested only on LSB replacement in '
-            'grayscale 256×256 BOSSbase-style images. The key chooses pixel positions; '
-            'it is <b>not</b> encryption.</div>', unsafe_allow_html=True)
+            'grayscale 256×256 BOSSbase-style images. Messages are <b>not</b> encrypted: '
+            'anyone with this app can read them.</div>', unsafe_allow_html=True)
 
-example, hide, reveal, analyze = st.tabs(["Try an example", "Hide", "Reveal", "Analyze"])
+names = ["Try an example", "Where is it?", "Edited photo?", "Hide", "Reveal", "Analyze",
+         "How it works", "Report"]
+if not EDITS.exists():  # the tab appears once its network is trained
+    names.remove("Edited photo?")
+tabs = dict(zip(names, st.tabs(names)))
+example, where, hide, reveal, analyze, how, report = (tabs[n] for n in names if n != "Edited photo?")
 
 with example:
     st.write("Pick a photo and a message size. The app hides **random data**, as in our "
@@ -125,66 +167,140 @@ with example:
         with st.spinner("Asking the detector…"):
             results = [(cover, False, "Original"), (stego, True, "With hidden data")]
             for col, (img, is_stego, title) in zip(st.columns(2), results):
-                col.image(img, caption=title, clamp=True)
+                col.image(img, caption=title, clamp=True, width="stretch")
                 score, thr = cnn_score(img)
                 col.metric("CNN says", verdict(score, thr))
                 col.write(outcome(score, thr, is_stego).capitalize())
                 col.caption(f"Score {score:+.2f}, threshold {thr:+.2f}")
         st.download_button("Download the image with hidden data", png_bytes(stego),
-                           "example_stego.png", "image/png")
+                           "example_stego.png", "image/png", on_click="ignore")
         st.caption("Upload it in the Analyze tab here, or in the other track's demo.")
     st.caption("These photos are not from BOSSbase, so mistakes are expected and shown as they "
                "are. The model was trained on full images (100 %): it often misses smaller messages. "
                "Gravel already looks like noise, which makes it hard.")
 
+with where:
+    st.write("The app hides random data in **one square** of the photo. The methods below do not know "
+             "where: they get only the changed photo.")
+    c1, c2 = st.columns(2)
+    name = c1.radio("Photo", list(EXAMPLES), key="where_photo")
+    side = AREAS[c2.radio("Size of the area", list(AREAS), index=1, horizontal=True)]
+    if st.button("Hide and find", type="primary"):
+        cover = load_example(ROOT / "app" / "examples", name)
+        stego, area = hide_in_area(cover, side)
+        c1, c2 = st.columns(2)
+        c1.image(stego, caption="What the methods see", clamp=True, width="stretch")
+        c2.image(outline(tint(cover, cover != stego), area),
+                 caption="The truth: changed pixels (red), about half of the area (blue)" if side
+                 else "The truth: nothing is hidden", width="stretch")
+        usage, reliable = usage_map(stego, with_reliable=True)
+        from src.localize import probability_map
+        with st.spinner("Looking for the area…"):
+            model, ck = load_map_model(str(LOCALIZER))
+            prob = probability_map(model, stego)
+        c1, c2 = st.columns(2)
+        show_map(c1, "FalsUNetLite, our network", stego, prob * (prob >= ck["threshold"]), area,
+                 prob >= ck["threshold"])
+        show_map(c2, "Sample Pairs Analysis, a formula from 2003", stego,
+                 usage * (usage >= MAP_THRESHOLD), area, usage >= MAP_THRESHOLD)
+        if reliable.mean() < 0.5:
+            st.warning("This photo looks like noise almost everywhere, so Sample Pairs Analysis cannot "
+                       "be trusted on it.")
+    st.caption("Red: where the method points. Blue: the true area. The network is adapted from the "
+               "encoder-decoder idea of Fals-Unet (El Biach et al., 2021).")
+
+
+def edited_tab():
+    st.write("Was this photo edited, and where? The network learned from edits that we made "
+             "ourselves on BOSSbase photos: pasted, copied and erased regions.")
+    c1, c2 = st.columns(2)
+    name = c1.radio("Photo", list(EDIT_PHOTOS), key="edit_photo")
+    kind = c2.radio("Edit", list(EDIT_KINDS))
+    if st.button("Edit and check", type="primary"):
+        photos = {k: load_example(ROOT / "app" / "examples", k, EDIT_PHOTOS) for k in EDIT_PHOTOS}
+        donor = next(v for k, v in photos.items() if k != name)
+        changed, area = make_edit(photos[name], donor, EDIT_KINDS[kind], np.random.default_rng(3))
+        with st.spinner("Checking both versions…"):
+            for col, img, truth, title in zip(st.columns(2), (photos[name], changed), (None, area),
+                                              ("Original", "Edited")):
+                prob, score, ck = edit_check(img)
+                flagged, marked = score >= ck["image_threshold"], prob >= ck["threshold"]
+                col.image(img, caption=title, clamp=True, width="stretch")
+                col.metric("Network says", "edited" if flagged else "no edit found")
+                right = flagged == (truth is not None)
+                col.write("Correct" if right else ("Wrong: edit missed" if truth is not None
+                                                   else "Wrong: false alarm"))
+                if truth is None:
+                    col.image(tint(img, prob * marked), caption="Where the network points (red)", width="stretch")
+                    col.write(f"Wrongly marked **{marked.mean():.0%}** of the photo.")
+                else:
+                    show_map(col, "Where the network points (red), true edit (blue)", img,
+                             prob * marked, truth, marked)
+    st.divider()
+    img = upload("Or check your own photo", "edit_up", PHOTOS)
+    if img is not None:
+        if max(img.shape) > 1024:
+            st.info("Only the central part, up to 1024×1024 pixels, is checked.")
+            h, w = img.shape
+            t, l = max(h - 1024, 0) // 2, max(w - 1024, 0) // 2
+            img = img[t:t + 1024, l:l + 1024]
+        with st.spinner("Checking the photo…"):
+            prob, score, ck = edit_check(img)
+        marked = prob >= ck["threshold"]
+        st.metric("Network says", "traces of editing" if score >= ck["image_threshold"]
+                  else "no edit found")
+        c1, c2 = st.columns(2)
+        c1.image(img, caption="Photo", clamp=True, width="stretch")
+        c2.image(tint(img, prob * marked), caption="Where the network points (red)", width="stretch")
+    st.caption("A study tool, not proof. It knows only simple edits, in grayscale. It can miss photos "
+               "that were resized, sent by a messaging app or changed by AI, and it can accuse clean ones.")
+
+
+if EDITS.exists():
+    with tabs["Edited photo?"]:
+        edited_tab()
+
 with hide:
-    f = st.file_uploader("Cover image", type=["png", "pgm", "bmp", "tif", "tiff", "jpg", "jpeg"],
-                         key="hide_up")
     msg = st.text_area("Message")
-    key = st.text_input("Key (integer; empty = sequential)", "42", key="hide_key")
-    if f:
-        img, conv = to_gray(f)
-        if conv:
-            st.info("Converted to grayscale.")
-        st.caption(f"Capacity: {capacity(img):,} bytes")
-        if st.button("Hide message"):
+    img = upload("Cover image", "hide_up", PHOTOS)
+    if img is not None:
+        if img.size < MIN_PIXELS:
+            st.error("This image is too small to hold a message.")
+        else:
+            st.caption(f"Capacity: {capacity(img):,} bytes")
+        if img.size >= MIN_PIXELS and st.button("Hide message"):
             try:
-                out = encode(img, msg.encode("utf-8"), parse_key(key))
+                out = encode(img, msg.encode("utf-8"), KEY)
             except ValueError as e:
                 st.error(str(e))
             else:
                 c1, c2 = st.columns(2)
-                c1.image(img, caption="cover", clamp=True)
-                c2.image(out, caption="stego", clamp=True)
+                c1.image(img, caption="cover", clamp=True, width="stretch")
+                c2.image(out, caption="stego", clamp=True, width="stretch")
                 st.caption("Send the PNG as a file: messaging apps recompress images, which "
                            "destroys the message.")
-                st.download_button("Download stego PNG", png_bytes(out), "stego.png", "image/png")
+                st.download_button("Download stego PNG", png_bytes(out), "stego.png", "image/png",
+                                   on_click="ignore")
 
 with reveal:
-    f = st.file_uploader("Stego PNG", type=["png"], key="rev_up")
-    key = st.text_input("Key", "42", key="rev_key")
-    if f:
-        img, conv = to_gray(f)
-        if conv:
-            st.warning("Image was not grayscale; converted, which may destroy the message.")
-        result = decode(img, parse_key(key))
+    img = upload("Stego PNG", "rev_up", ["png"],
+                 "Image was not grayscale; converted, which may destroy the message.")
+    if img is not None:
+        result = decode(img, KEY) if img.size >= MIN_PIXELS else None
         if result is None:  # never `if not result`: b"" is a valid empty message
-            st.error("No valid message.")
+            st.error("No message hidden with this app was found.")
         else:
             st.success(f"Found {len(result)} bytes.")
             st.code(result.decode("utf-8", errors="replace") or "(empty message)")
 
 with analyze:
-    f = st.file_uploader("Image to analyze", type=["png", "pgm", "bmp", "tif", "tiff"], key="an_up")
-    if f:
-        img, conv = to_gray(f)
-        if conv:
-            st.info("Converted to grayscale.")
+    img = upload("Image to analyze", "an_up", PHOTOS[:5])
+    if img is not None:
         res = np.abs(residual(img, KV))
         c1, c2, c3 = st.columns(3)
-        c1.image(img, caption="image", clamp=True)
-        c2.image(bit_plane(img), caption="LSB plane", clamp=True)
-        c3.image(np.clip(res * 40, 0, 255).astype(np.uint8), caption="|KV residual| ×40", clamp=True)
+        c1.image(img, caption="image", clamp=True, width="stretch")
+        c2.image(bit_plane(img), caption="LSB plane", clamp=True, width="stretch")
+        c3.image(np.clip(res * 40, 0, 255).astype(np.uint8), caption="|KV residual| ×40", clamp=True, width="stretch")
         st.caption(f"Median local variance (texture): {np.median(local_variance(img)):.1f}")
 
         crop = model_view(img)
@@ -200,6 +316,24 @@ with analyze:
             c1, c2 = st.columns(2)
             c1.metric("CNN says", verdict(score, ck["threshold"]))
             c1.caption(f"Score {score:+.2f}, threshold {ck['threshold']:+.2f}")
-            c1.caption(model_note())
+            if CKPT == ROOT / "models" / "cnn.pt":
+                c1.caption(model_note())
+            st.caption("The CNN learned from BOSSbase photos only. On other photos, and on photos that "
+                       "were once JPEG files, false alarms are common.")
+            st.metric("Sample Pairs Analysis: estimated share of pixels used",
+                      f"{min(max(usage(crop), 0), 1):.0%}")
+            um, reliable = usage_map(crop, with_reliable=True)
+            c1, c2 = st.columns(2)
+            c1.image(tint(crop, um * (um >= MAP_THRESHOLD)), caption="Where data seems to be (red)", width="stretch")
+            c2.image(tint(crop, ~reliable, color=(120, 120, 120)),
+                     caption="Too textured for this test (gray)", width="stretch")
             c2.image((cam * 255).astype(np.uint8), clamp=True,
-                     caption="Grad-CAM: where the score comes from (not a map of the message)")
+                     caption="Grad-CAM: where the score comes from (not a map of the message)", width="stretch")
+
+with how:
+    from streamlit.components.v1 import html
+    html((ROOT / "app" / "how_it_works.html").read_text(encoding="utf-8"), height=860, scrolling=True)
+
+with report:
+    from report_page import show_report
+    show_report()

@@ -4,6 +4,7 @@ splits_csv: data/splits.csv
 results_dir: results
 lr: 1.0e-3
 batch_size: 8
+amp: true
 epochs: 60
 patience: 10
 clean_fraction: 0.25
