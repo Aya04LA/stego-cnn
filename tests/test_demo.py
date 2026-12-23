@@ -61,13 +61,27 @@ def test_shipped_model_reads_the_brick_wall():
     assert cam.shape == (256, 256) and cam.min() >= 0 and cam.max() == 1
 
 
-def test_app_example_button():
+def site(lang="English"):
+    """The app, opened in one language."""
     st_test = pytest.importorskip("streamlit.testing.v1")
     app = st_test.AppTest.from_file(str(ROOT / "app" / "streamlit_app.py"), default_timeout=120)
     app.run()
+    app.radio(key="lang").set_value(lang).run()
     assert not app.exception
-    app.radio[0].set_value("Brick wall")
-    app.button[0].click().run()
+    return app
+
+
+def click(app, label):
+    next(b for b in app.button if b.label == label).click().run()
+    assert not app.exception
+
+
+
+def test_app_example_button():
+    app = site()
+    assert not app.exception
+    app.radio(key="photo").set_value("Brick wall")
+    next(b for b in app.button if b.label == "Hide and detect").click().run()
     assert not app.exception
     says = [m.value for m in app.metric if m.label.endswith("says")]
     assert says == ["cover", "stego"]
@@ -122,7 +136,7 @@ def test_finished_run_is_kept_only_if_nothing_changed(tmp_path):
 
 def test_app_reveals_what_it_hid_and_survives_a_bad_file(monkeypatch):
     """One tab with a problem must not empty the others, and no tab asks for a key."""
-    st_test = pytest.importorskip("streamlit.testing.v1")
+    pytest.importorskip("streamlit.testing.v1")
     import io
     import streamlit as st
     from PIL import Image
@@ -133,8 +147,7 @@ def test_app_reveals_what_it_hid_and_survives_a_bad_file(monkeypatch):
     monkeypatch.setattr(st, "file_uploader",
                         lambda *a, key=None, **k: io.BytesIO(files[key]) if key in files else None)
     monkeypatch.setattr(st, "download_button", lambda label, data, *a, **k: saved.append(data))
-    app = st_test.AppTest.from_file(str(ROOT / "app" / "streamlit_app.py"), default_timeout=120)
-    app.run()
+    app = site()
     assert not app.text_input
     app.text_area[0].set_value("bonjour \u00e9t\u00e9").run()
     next(x for x in app.button if x.label == "Hide message").click().run()
@@ -147,9 +160,7 @@ def test_app_reveals_what_it_hid_and_survives_a_bad_file(monkeypatch):
 
 
 def test_app_where_tab():
-    st_test = pytest.importorskip("streamlit.testing.v1")
-    app = st_test.AppTest.from_file(str(ROOT / "app" / "streamlit_app.py"), default_timeout=120)
-    app.run()
+    app = site()
     app.radio(key="where_photo").set_value("Brick wall")
     next(b for b in app.button if b.label == "Hide and find").click().run()
     assert not app.exception
@@ -161,11 +172,9 @@ def test_app_where_tab():
 
 
 def test_app_edited_tab():
-    st_test = pytest.importorskip("streamlit.testing.v1")
     if not (ROOT / "models" / "edits.pt").exists():
         pytest.skip("the edited-photo network is not trained yet")
-    app = st_test.AppTest.from_file(str(ROOT / "app" / "streamlit_app.py"), default_timeout=120)
-    app.run()
+    app = site()
     next(b for b in app.button if b.label == "Edit and check").click().run()
     assert not app.exception
     assert [m.label for m in app.metric] == ["Network says"] * 2
@@ -188,16 +197,71 @@ def test_report_page_numbers_match_the_readme():
 
 
 def test_app_report_tab():
-    st_test = pytest.importorskip("streamlit.testing.v1")
-    app = st_test.AppTest.from_file(str(ROOT / "app" / "streamlit_app.py"), default_timeout=120)
-    app.run()
+    app = site()
     app.radio(key="report_payload").set_value("100 %").run()
     assert not app.exception
     assert any("one page" in h.value for h in app.header)
 
 
 def test_public_explainer_has_no_private_notes():
-    page = (ROOT / "app" / "how_it_works.html").read_text(encoding="utf-8")
-    assert "0.953" in page and "0.788" in page
-    for private in ("Questions the professor", "10-minute talk", "AI tools"):
-        assert private not in page
+    for name, numbers in (("how_it_works.html", ("0.953", "0.788")), ("how_it_works_fr.html", ("0,953", "0,788"))):
+        page = (ROOT / "app" / name).read_text(encoding="utf-8")
+        assert all(n in page for n in numbers)
+        for private in ("Questions the professor", "10-minute talk", "AI tools", "Avez-vous", "outils d’IA"):
+            assert private not in page
+
+
+def everything(app):
+    """Every text on the page, the choices included."""
+    kinds = ("markdown", "caption", "metric", "button", "radio", "header", "subheader", "title", "info",
+             "warning", "error", "success", "tabs", "text_area")
+    out = []
+    for kind in kinds:
+        for x in getattr(app, kind):
+            out += [str(getattr(x, a)) for a in ("label", "value", "body") if getattr(x, a, None) is not None]
+            out += [str(o) for o in getattr(x, "options", [])]
+    return [t for t in out if "<style>" not in t]
+
+
+def test_french_site_has_no_english_left(monkeypatch):
+    """Use every tab in French, then look for English words and decimal points."""
+    import io
+    import re
+    import streamlit as st
+    pytest.importorskip("streamlit.testing.v1")
+    photo = (ROOT / "app" / "examples" / "brick.png").read_bytes()
+    monkeypatch.setattr(st, "file_uploader", lambda *a, key=None, **k: io.BytesIO(photo)
+                        if key in ("hide_up", "an_up", "rev_up") else None)
+    app = site("Français")
+    app.text_area[0].set_value("test").run()
+    seen = everything(app)
+    for label in ("Cacher et détecter", "Cacher et chercher", "Cacher le message"):
+        click(app, label)
+        seen += everything(app)
+    app.radio(key="area").set_value("Hide nothing").run()
+    click(app, "Cacher et chercher")
+    seen += everything(app)
+    keys = ("Brick wall", "Photographer", "Gravel (hard case)", "Medium", "Hide nothing", "English")
+    words = r"\b(the|and|with|photo of|this|says|found|wrong|hide|where|pixels? used|threshold|network|clean)\b"
+    left = {t for t in seen if t not in keys and re.search(words, t, re.I)}
+    assert not left
+    assert not {t for t in seen if re.search(r"\d\.\d", t)}
+
+
+def test_every_translation_keeps_its_values():
+    import string
+    import sys
+    sys.path.insert(0, str(ROOT / "app"))
+    pytest.importorskip("streamlit")
+    from i18n import FR
+    fields = lambda t: sorted(f"{n}:{spec}" for _, n, spec, _ in string.Formatter().parse(t) if n)
+    for en, fr in FR.items():
+        assert fields(en) == fields(fr), en
+
+
+def test_link_can_choose_english():
+    st_test = pytest.importorskip("streamlit.testing.v1")
+    app = st_test.AppTest.from_file(str(ROOT / "app" / "streamlit_app.py"), default_timeout=120)
+    app.query_params["lang"] = "en"
+    app.run()
+    assert app.radio(key="lang").value == "English" and "Hidden data" in app.title[0].value

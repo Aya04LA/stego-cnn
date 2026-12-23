@@ -82,6 +82,7 @@ src/
   gradcam.py        Grad-CAM on the full-resolution first layer
   analysis.py       figures, accuracy by payload x texture, mean +- std table
 app/                  demo site: examples, maps, hide, reveal, analyze, live explainer, short report
+  i18n.py             French and English texts of the site
   results.json        the numbers shown on the site (a test compares them with this README)
 models/               checkpoints used by the demo and their facts (*.json)
 configs/              one YAML per experiment
@@ -213,7 +214,7 @@ The story survives a much stronger hunter: texture hides the message (-0.138 [-0
 knowing the map recovers most of the loss. Best against best, texture is still a little safer:
 -0.044 [-0.069, -0.018].
 ## Deploying the demo
-Live at https://stego-cnn.streamlit.app. Streamlit Community Cloud (free): new app → this repository → `app/streamlit_app.py`.
+Live at https://stego-cnn.streamlit.app (French first, `?lang=en` for English). Streamlit Community Cloud (free): new app → this repository → `app/streamlit_app.py`.
 `requirements.txt` installs CPU torch. The score comes from `models/cnn.pt`, a **preliminary** A2
 described in `models/card.json`; set `STEGO_CNN_CKPT` to try another checkpoint. The photos in
 `app/examples/` are CC0 crops from scikit-image, not BOSSbase images.
