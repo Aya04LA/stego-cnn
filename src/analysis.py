@@ -34,7 +34,7 @@ def figures(splits, out, example=None):
     test = df[df.split == "test"]
     # running example: chosen by id before looking at any score (first test source by default)
     sid = example or sorted(test.source_id.unique())[0]
-    rows = df[df.source_id == sid]
+    rows = df[df.source_id.astype(str) == str(sid)]  # --example is text, BOSSbase ids are ints
     cover = load_gray(rows[rows.label == 0].path.iloc[0])
     st = rows[(rows.label == 1) & (rows.placement == "random")].sort_values("payload")
     stego = load_gray(st.path.iloc[-1])
