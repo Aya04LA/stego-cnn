@@ -37,11 +37,11 @@ difference is expected there.
 
 | # | Prediction (test AUC, 10 % payload) | Why | Counts as confirmed if (95 % interval) | Result |
 |---|---|---|---|---|
-| P1 | Residual hunter: round 2 is lower than round 1 | Texture has large residuals that cover a ±1 change | round 2 - round 1 is entirely below 0 (row `P1`) | |
-| P2 | Residual hunter: round 3 recovers part of the loss, but stays below round 1 | Retraining helps, but the signal itself is weaker in texture | round 3 - round 2 is entirely above 0 (row `P2a`) **and** round 3 - round 1 is entirely below 0 (row `P2b`) | |
-| P3 | Residual hunter: round 4 beats round 3 | The changes are packed into a known quarter (40 % of its pixels are used) | round 4 - round 3 is entirely above 0 (row `P3`) | |
-| P4 | Whole-image chi-square: round 2 is a little lower than round 1 | It ignores position and the same number of pixels is used. But textured pixels spread over many grey levels, so their pairs of values should already be more equal, and there is less left to equalize | round 2 - round 1 is entirely below 0 (row `P4`) | |
-| P5 | On adaptive hiding, chi-square on the textured quarter beats whole-image chi-square | 40 % of the pixels are used there, against 10 % in the whole image | round 4 - round 2 is entirely above 0 (row `P5`) | |
+| P1 | Residual hunter: round 2 is lower than round 1 | Texture has large residuals that cover a ±1 change | round 2 - round 1 is entirely below 0 (row `P1`) | **Confirmed**: -0.271 [-0.303, -0.240] |
+| P2 | Residual hunter: round 3 recovers part of the loss, but stays below round 1 | Retraining helps, but the signal itself is weaker in texture | round 3 - round 2 is entirely above 0 (row `P2a`) **and** round 3 - round 1 is entirely below 0 (row `P2b`) | **Confirmed**: P2a +0.034 [+0.017, +0.052]; P2b -0.237 [-0.269, -0.203] |
+| P3 | Residual hunter: round 4 beats round 3 | The changes are packed into a known quarter (40 % of its pixels are used) | round 4 - round 3 is entirely above 0 (row `P3`) | **Confirmed**: +0.175 [+0.148, +0.202] (control -0.023 [-0.037, -0.010]) |
+| P4 | Whole-image chi-square: round 2 is a little lower than round 1 | It ignores position and the same number of pixels is used. But textured pixels spread over many grey levels, so their pairs of values should already be more equal, and there is less left to equalize | round 2 - round 1 is entirely below 0 (row `P4`) | **Confirmed**: -0.025 [-0.029, -0.021] |
+| P5 | On adaptive hiding, chi-square on the textured quarter beats whole-image chi-square | 40 % of the pixels are used there, against 10 % in the whole image | round 4 - round 2 is entirely above 0 (row `P5`) | **Confirmed**: +0.185 [+0.161, +0.208] (control +0.001 [-0.010, +0.010]) |
 
 **P3 and P5 matter most.** Hiding in texture may protect against a hunter who does not know the
 trick, and help one who does.
@@ -71,8 +71,8 @@ shuffled. We compare it with the ordered LSTM (`src.analysis compare`, shuffled 
 
 | # | Prediction | Why | Counts as confirmed if (95 % interval) | Result |
 |---|---|---|---|---|
-| P6 | Sequential, 10 %: shuffling lowers the LSTM's AUC | The message uses only the first 32 of 256 blocks; shuffling removes that cue | the interval is entirely below 0 **and** the drop is larger than 0.075 | |
-| P7 | Sequential, 100 %: shuffling makes no real difference | Every block is used, so position carries no information | the interval is entirely between -0.02 and +0.02. Refuted if it is entirely outside this range | |
+| P6 | Sequential, 10 %: shuffling lowers the LSTM's AUC | The message uses only the first 32 of 256 blocks; shuffling removes that cue | the interval is entirely below 0 **and** the drop is larger than 0.075 | Preliminary (QUICK, seed 0): rule holds, -0.356 [-0.381, -0.331] |
+| P7 | Sequential, 100 %: shuffling makes no real difference | Every block is used, so position carries no information | the interval is entirely between -0.02 and +0.02. Refuted if it is entirely outside this range | Preliminary (QUICK, seed 0): undecided, -0.022 [-0.035, -0.010] |
 
 Both runs must use the same setting. The verdict comes from the full run, and the rule must
 hold for each of the seeds 0, 1 and 2. A QUICK result is only a preliminary verdict.
