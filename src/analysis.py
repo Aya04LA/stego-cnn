@@ -17,7 +17,7 @@ import pandas as pd
 
 from src.cv.spatial import figure_panel, imperceptibility
 from src.filters import KV, residual
-from src.utils import load_gray
+from src.utils import finished_runs, load_gray
 
 
 def _plt():
@@ -67,7 +67,7 @@ def errors(runs, out):
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     frames = []
-    for r in runs:
+    for r in finished_runs(runs):
         for f in glob.glob(str(Path(r) / "test_scores_*.csv")):
             d = pd.read_csv(f)
             d["run"] = Path(r).name
@@ -85,12 +85,10 @@ def errors(runs, out):
 
 def table(runs, out):
     rows = []
-    for r in runs:
-        f = Path(r) / "metrics.csv"
-        if f.exists():
-            m = pd.read_csv(f)
-            m["run"] = Path(r).name
-            rows.append(m)
+    for r in finished_runs(runs):
+        m = pd.read_csv(r / "metrics.csv")
+        m["run"] = r.name
+        rows.append(m)
     m = pd.concat(rows)
     # deep models write test_auc (they also log val_auc); baselines write auc on test
     m["final_auc"] = m["test_auc"] if "test_auc" in m else float("nan")

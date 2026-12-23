@@ -1,7 +1,8 @@
 """Grad-CAM for the CNN detectors (plan 13, level 1; used by the demo).
 
 Uses the output of ``model.first`` (full resolution) so the map is aligned
-with pixels. Works for A1 and A2 (both expose ``first``).
+with pixels. It shows which regions influenced the score, not where the message is.
+Works for A1 and A2 (both expose ``first``).
 """
 import numpy as np
 import torch

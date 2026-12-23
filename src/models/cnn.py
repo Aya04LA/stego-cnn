@@ -82,8 +82,9 @@ class ResBlock(nn.Module):
 class SRMResNet(nn.Module):
     """A2: fixed SRM bank as input channels + residual blocks.
 
-    Only what A2 changes compared with A1: more fixed filters, skip
-    connections, no pooling in the first two blocks. Training recipe unchanged.
+    A2 changes several things at once compared with A1: 7 fixed filters, clipping at +-3,
+    skip connections, and a wider and deeper body (2.4 M parameters against 0.25 M). A better
+    score belongs to the whole package, not to one of them. Training recipe unchanged.
     """
 
     def __init__(self, width=32, truncate=3.0):

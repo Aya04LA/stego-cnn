@@ -59,3 +59,44 @@ def test_segmentation_metrics():
     assert m["f1"] == 1.0 and m["iou"] == 1.0 and m["mcc"] == pytest.approx(1.0)
     m = segmentation_metrics(t, ~t)
     assert m["f1"] == 0.0 and m["mcc"] == pytest.approx(-1.0)
+
+
+def test_tpr_counts_at_most_5_percent_false_alarms():
+    from src.metrics import tpr_at_fpr
+    y = np.r_[np.zeros(100), np.ones(10)]
+    covers = np.arange(100)
+    assert tpr_at_fpr(y, np.r_[covers, np.full(10, 94.5)]) == 1.0  # 5 covers score higher
+    assert tpr_at_fpr(y, np.r_[covers, np.full(10, 93.5)]) == 0.0  # 6 covers score higher
+
+
+def test_bootstrap_interval_is_95_percent():
+    """Here the AUC is the mean of 400 coin flips, so its interval is 2 x 1.96 x 0.025 wide."""
+    from src.metrics import compare_auc
+    zero, coin = np.zeros(400), np.tile([-1.0, 1.0], 200)
+    r = compare_auc(zero, zero, zero, coin, n_boot=4000)
+    assert r["diff"] == 0 and r["ci_high"] - r["ci_low"] == pytest.approx(0.098, abs=0.008)
+
+
+def test_finished_runs_refuses_mixtures(tmp_path):
+    import json
+    from src.utils import finished_runs
+    def make(name, epochs, splits="a", done=True):
+        d = tmp_path / name
+        d.mkdir()
+        meta = {"name": name.rsplit("_s", 1)[0], "splits_sha": splits, "config": {"epochs": epochs}}
+        (d / "run.json").write_text(json.dumps(meta))
+        if done:
+            (d / "metrics.csv").write_text("model\n")
+    make("a_s0", 50)
+    make("a_s1", 50)
+    make("a_s2", 50, done=False)
+    make("b_s0", 3)
+    assert [r.name for r in finished_runs([tmp_path / "*_s*"])] == ["a_s0", "a_s1", "b_s0"]
+    make("a_s3", 3)
+    with pytest.raises(SystemExit, match="different lengths"):
+        finished_runs([tmp_path / "*_s*"])
+    make("c_s0", 3, splits="b")
+    with pytest.raises(SystemExit, match="different data splits"):
+        finished_runs([tmp_path / "[bc]_s0"])
+    with pytest.raises(SystemExit, match="no metrics.csv"):
+        finished_runs([tmp_path / "nothing*"])

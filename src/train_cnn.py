@@ -22,7 +22,8 @@ from torch.utils.data import DataLoader, Dataset
 from src.cv.spatial import texture_score, texture_split
 from src.metrics import choose_threshold, detection_metrics
 from src.models.cnn import build_model, n_params
-from src.utils import copy_config, load_config, load_gray, make_run_dir, seed_everything
+from src.utils import (clear_outputs, copy_config, load_config, load_gray, make_run_dir,
+                       seed_everything)
 
 
 def make_pairs(df, split, payload, placement="random"):
@@ -51,7 +52,7 @@ class PairDataset(Dataset):
 
     def __init__(self, pairs, train=False, seed=0, cache=True):
         self.pairs, self.train = pairs, train
-        self.rng = np.random.default_rng(seed)
+        self.seed, self.epoch = seed, 0  # set epoch before each pass over the data
         self.cache = {} if cache else None
 
     def __len__(self):
@@ -68,7 +69,9 @@ class PairDataset(Dataset):
         _, c, s = self.pairs[i]
         imgs = [self._load(c), self._load(s)]
         if self.train:
-            imgs = augment(imgs, self.rng)
+            # own generator per epoch and image: a shared one is copied by every loader worker,
+            # which then repeats the same flips
+            imgs = augment(imgs, np.random.default_rng((self.seed, self.epoch, i)))
         x = torch.from_numpy(np.stack(imgs)).float().unsqueeze(1)
         return x, torch.tensor([0.0, 1.0])
 
@@ -95,13 +98,14 @@ def predict(model, pairs, device, batch_pairs=16):
 def train_stage(model, train_pairs, val_pairs, cfg, device, seed, log):
     opt = torch.optim.AdamW(model.parameters(), lr=cfg["lr"], weight_decay=cfg["weight_decay"])
     loss_fn = torch.nn.BCEWithLogitsLoss()
-    dl = DataLoader(PairDataset(train_pairs, train=True, seed=seed),
-                    batch_size=cfg["batch_pairs"], shuffle=True, collate_fn=collate,
+    ds = PairDataset(train_pairs, train=True, seed=seed)
+    dl = DataLoader(ds, batch_size=cfg["batch_pairs"], shuffle=True, collate_fn=collate,
                     num_workers=cfg.get("workers", 0),
                     generator=torch.Generator().manual_seed(seed))
     best_auc, best_state, bad = -1.0, None, 0
     for epoch in range(cfg["epochs"]):
         model.train()
+        ds.epoch = epoch
         t0, tot, n = time.time(), 0.0, 0
         for x, y in dl:
             x, y = x.to(device), y.to(device)
@@ -173,6 +177,7 @@ def run(cfg, seed, cfg_path, do_test=False):
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     df = pd.read_csv(cfg["splits_csv"])
     run_dir = make_run_dir(cfg["results_dir"], cfg["name"], cfg, seed, cfg["splits_csv"])
+    clear_outputs(run_dir)
     copy_config(cfg_path, run_dir)
     placement = cfg.get("placement", "random")
     model = build_model(cfg["model"]).to(device)
@@ -222,8 +227,11 @@ def main():
     if args.overfit:
         seed_everything(0)
         df = pd.read_csv(cfg["splits_csv"])
-        overfit_check(cfg, df, torch.device("cuda" if torch.cuda.is_available() else "cpu"),
-                      args.overfit, 0)
+        acc = overfit_check(cfg, df, torch.device("cuda" if torch.cuda.is_available() else "cpu"),
+                            args.overfit, 0)
+        need = cfg.get("overfit_min_acc", 0.95)
+        if acc < need:
+            raise SystemExit(f"overfit check failed: accuracy {acc:.3f}, needed {need}")
         return
     for s in args.seeds or cfg.get("seeds", [0]):
         run(cfg, s, args.config, args.test)

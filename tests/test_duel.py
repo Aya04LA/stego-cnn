@@ -26,8 +26,11 @@ def test_duel_runs_end_to_end(tmp_path):
     assert rounds.auc.between(0, 1).all()
     assert (comps.ci_low <= comps.ci_high).all()
     auc = rounds.set_index(["round", "payload"]).auc
-    c = comps.set_index(["prediction", "payload"]).loc[("P2b", 0.1)]
-    assert np.isclose(c["diff"], auc["3", 0.1] - auc["1", 0.1])
+    diff = comps.set_index(["prediction", "payload"])["diff"]
+    for name, a, b in (("P1", "1", "2"), ("P2a", "2", "3"), ("P2b", "1", "3"), ("P3", "3", "4"),
+                       ("control", "1", "control"), ("winner", "control", "4"),
+                       ("exploratory", "1", "4")):  # as defined in PREDICTIONS.md
+        assert np.isclose(diff[name, 0.1], auc[b, 0.1] - auc[a, 0.1])
 
 
 def test_extract_pairs_rows_by_source(tmp_path):

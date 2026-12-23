@@ -72,3 +72,10 @@ def test_a1_overfits_tiny_batch():
     with torch.no_grad():
         acc = ((m(x) > 0).float() == y).float().mean().item()
     assert acc >= 0.75
+
+
+def test_a2_uses_every_filter():
+    from src.filters import srm_stack
+    hpf = build_model("A2").hpf[:, 0]
+    assert len(hpf) == 7 and torch.allclose(hpf, torch.from_numpy(srm_stack()))
+    assert (hpf.abs().amax(dim=(1, 2)) > 0).all()

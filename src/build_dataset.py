@@ -106,7 +106,7 @@ def build(cfg, synthetic=0):
                 rows.append([sid, split[sid], spath.as_posix(), 1, float(payload), placement, s])
 
     df = pd.DataFrame(rows, columns=COLUMNS)
-    df.to_csv(out / "splits.csv", index=False)
+    df.to_csv(out / "splits.csv", index=False, lineterminator="\n")  # same hash on Windows
     return df
 
 

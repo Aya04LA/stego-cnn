@@ -12,7 +12,7 @@ the encoder-decoder (Fals-Unet) idea of El Biach et al. (2021). The RNN track
 | Research question | Answered here by |
 |---|---|
 | Q1. Detection at 100 / 50 / 10 % payload | `src/train_cnn.py`, `src/cv/classical.py` |
-| Q2. Do high-pass inputs help a CNN? | A0 (pixels) vs A1 (KV) vs A2 (SRM bank + residual blocks) |
+| Q2. Do high-pass inputs help a CNN? | A0 (pixels) vs A1 (KV); A2 (SRM bank, residual blocks, larger network) as a package |
 | Q4. Do deep models beat classical steganalysis? | residual histograms + logistic regression vs CNNs |
 | **The duel:** can a hider use what the detector looks for? | `src/adaptive.py`, `src/duel.py`, [PREDICTIONS.md](PREDICTIONS.md) |
 | Content analysis | accuracy on smooth vs textured images (`src/analysis.py errors`) |
@@ -62,7 +62,8 @@ src/
   filters.py        shared: KV + SRM high-pass bank                              [Aya]
   build_dataset.py  shared: crop, PNG, split by source, stego at 10/50/100 %     [Kaoutar]
   metrics.py        shared: AUC, TPR@5%FPR, threshold on val; pixel F1/MCC/IoU   [Kaoutar]
-  utils.py          shared: config, seeds, run folders
+  utils.py          shared: config, seeds, run folders, checks against mixed runs
+  demo.py           shared: random-data examples for the demo
   adaptive.py       shared: texture-adaptive placement (extension, same bit format)
   duel.py           residual hunter against adaptive hiding, four rounds + control
   cv/spatial.py     bit planes, amplified diff, residuals, texture split, PSNR/SSIM
@@ -73,7 +74,8 @@ src/
   localize.py       region embedding with known masks, localization training/eval
   gradcam.py        Grad-CAM on the full-resolution first layer
   analysis.py       figures, accuracy by payload x texture, mean +- std table
-app/streamlit_app.py  Hide / Reveal / Analyze (CNN score + Grad-CAM)
+app/streamlit_app.py  Try an example / Hide / Reveal / Analyze (CNN score + Grad-CAM)
+models/               checkpoint used by the demo and its facts (card.json)
 configs/              one YAML per experiment
 tests/                pytest: stego round-trips, split leakage, metrics, model shapes, overfit
 ```
@@ -84,7 +86,8 @@ The files marked *shared* are identical in both repositories so each runs on its
 `MAGIC "STG1" (4 B) | LENGTH (4 B) | MESSAGE | CRC32 (4 B)`, one bit per pixel, payload
 = used pixels / total pixels including the header. Placement `random` (permutation from
 the key) or `sequential`. `decode` returns `None` when nothing valid is found and `b""`
-for an empty message. The key is not encryption. Pin NumPy so a seed keeps its order.
+for an empty message. The key is not encryption. A test checks that NumPy still gives the same
+order for a key.
 
 ### The duel
 The hider fills the most textured quarter of the image first, in an order drawn from the key.
@@ -105,18 +108,21 @@ simple version of our own, tested against our own detectors.
 * No pooling in the first layers (the signal is ±1 and pooling averages it away).
 * Curriculum 100 % → 50 % → 10 %, early stopping on validation AUC, threshold chosen on
   validation and frozen before the test set is read.
-* A2 changes only what the plan allows compared with A1: SRM bank (7 filters) with a TLU
-  clamp at ±3, residual blocks, no pooling in the first two. Same data and recipe.
+* A2 changes several things at once compared with A1: 7 filters, clipping at ±3, residual
+  blocks, and a wider and deeper network (2.4 M parameters against 0.25 M). We cannot say which
+  one helps. Data and recipe are the same.
+* A0 to A1 is close to a test of the high-pass filter, but not a pure one: A1 also takes an
+  absolute value, and A0 scales pixels to [0, 1].
 
 ### Localization, and what we borrowed from El Biach et al. (2021)
-`FalsUNetLite` keeps the paper's structure: residual bottleneck encoder (1×1-3×3-1×1)
+`FalsUNetLite` keeps the paper's structure, with three decoder blocks instead of four: residual bottleneck encoder (1×1-3×3-1×1)
 with four stages, decoder blocks of upsample + 3×3 conv + BN + ReLU concatenated with
 the symmetric encoder stage, pixel-wise classification, and the class-weighted
 cross-entropy of their eq. (1) with weights from the training masks; and their metrics
 (pixel F1, MCC, IoU). We deliberately **drop** the ImageNet-pretrained ResNet50 and the
-7×7 stride-2 stem + max-pool: they solve a different task (splicing / copy-move) where
-content matters, while an LSB payload is a ±1 noise-level change that early
-downsampling destroys. We start from fixed SRM residuals at full resolution instead.
+7×7 stride-2 stem + max-pool, and start from fixed SRM residuals at full resolution. The
+paper reports that pretraining helps for forgeries. We expect it, and early downsampling, to
+suit a ±1 change less well, but we did not test this.
 The plan's `DilatedLocalizer` (no downsampling) is the baseline to compare against.
 
 ## Tradeoffs and limitations
@@ -126,29 +132,60 @@ The plan's `DilatedLocalizer` (no downsampling) is the baseline to compare again
   extension. Our adaptive placement is still LSB replacement, only at chosen positions.
 * Synthetic images in CI only check that the code runs end to end; they say nothing
   about detection accuracy on real photographs.
+* The data are the first 2,000 BOSSbase files in name order, not a random sample, and
+  neighbouring files can fall in train and test. We did not check for similar shots.
+* The test images were already scored by short check runs. No design choice may be made from
+  those scores.
+* RS analysis and Sample Pairs Analysis are made for LSB replacement and may beat all our
+  detectors. We did not test them.
+* Grad-CAM shows which regions influenced the score, not where the message is.
 * The smooth/textured threshold is the median texture score of validation covers.
 
 ## Results
 
-Fill from `results/` after the real BOSSbase runs (3 seeds, mean ± std). Nothing below
-is filled in until it has been measured.
+Test AUC on 300 BOSSbase images and their stego versions, random placement.
 
-| Model | 100 % | 50 % | 10 % |
-|---|---|---|---|
-| Residual histograms + logistic regression | | | |
-| CNN A0 | | | |
-| CNN A1 | | | |
-| CNN A2 | | | |
+| Model | 100 % | 50 % | 10 % | Status |
+|---|---|---|---|---|
+| Residual histograms + logistic regression | 0.9999 | 0.992 | 0.788 | no training seed, so no spread |
+| CNN A0 | 0.507 | 0.529 | 0.518 | **preliminary** |
+| CNN A1 | 0.957 | 0.895 | 0.639 | **preliminary** |
+| CNN A2 | 0.993 | 0.976 | 0.772 | **preliminary** |
+
+*Preliminary* = one seed, at most 3 epochs per stage. In these short runs the simple baseline is
+ahead of every CNN. The full runs (3 seeds, mean ± std) will replace these rows.
+
+### The duel, residual hunter at 10 % payload
+
+| Round | Test AUC |
+|---|---|
+| 1. Random hiding | 0.788 |
+| 2. Hiding in texture, hunter not retrained | 0.517 |
+| 3. Hunter retrained | 0.551 |
+| 4. Hunter that also knows the texture map | 0.726 |
+| Control: round 4 hunter on random hiding | 0.765 |
+
+P1, P2 and P3 are confirmed (intervals in [PREDICTIONS.md](PREDICTIONS.md)).
+
+* **The planned "who wins" test:** for the informed hunter, texture hiding is slightly harder to
+  find than random hiding: -0.039 [-0.077, -0.001]. The interval almost touches 0.
+* **Exploratory, added after the results:** our best hunter of texture hiding (0.726) against our
+  best hunter of random hiding (0.788) gives -0.062 [-0.101, -0.023]. So for this hider, at this
+  payload and against our detectors, texture is still the safer place, but far less safe than
+  round 2 suggests.
 
 ## Deploying the demo
 Live at https://stego-cnn.streamlit.app. Streamlit Community Cloud (free): new app → this repository → `app/streamlit_app.py`.
-`requirements.txt` installs CPU torch. To show a CNN score, commit a small checkpoint
-and set the `STEGO_CNN_CKPT` secret/env var to its path.
+`requirements.txt` installs CPU torch. The score comes from `models/cnn.pt`, a **preliminary** A2
+described in `models/card.json`; set `STEGO_CNN_CKPT` to try another checkpoint. The three photos in
+`app/examples/` are CC0 crops from scikit-image, not BOSSbase images.
 
 ## Credits
 * El Biach, Iala, Laanaya, Minaoui (2021), *Encoder-decoder based convolutional neural
   networks for image forgery detection*, Multimedia Tools and Applications,
   https://doi.org/10.1007/s11042-020-10158-3
+* Pevný, Filler & Bas (2010, HUGO); Holub & Fridrich (2012, WOW): hiding in texture.
+  Tang et al. (2014); Denemark et al. (2014): detectors that know the likely positions.
 * Westfeld & Pfitzmann (1999); Fridrich & Kodovsky (2012, SRM); Ye, Ni & Yi (2017);
   Boroumand, Chen & Fridrich (2019, SRNet). Check each reference before citing.
 * Dataset: BOSSbase 1.01 (not redistributed here).

@@ -63,3 +63,18 @@ def test_rejects_color_and_float():
 
 def test_tiny_image_decode_is_none():
     assert decode(np.zeros((4, 4), np.uint8)) is None
+
+
+def test_key_order_is_stable():
+    """Old images can be decoded only if NumPy keeps this order for a given key."""
+    import hashlib
+    order = np.random.default_rng(42).permutation(65536).astype(np.int64)
+    assert hashlib.sha256(order.tobytes()).hexdigest()[:16] == "9234d6c4d2e657ef"
+
+
+def test_clear_outputs_keeps_only_the_settings(tmp_path):
+    from src.utils import clear_outputs
+    for name in ("metrics.csv", "test_scores_p010.csv", "model_p100.pt", "run.json"):
+        (tmp_path / name).write_text("old")
+    clear_outputs(tmp_path)
+    assert [f.name for f in tmp_path.iterdir()] == ["run.json"]

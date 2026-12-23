@@ -9,6 +9,8 @@ Round 3  adaptive hiding, hunter retrained on it
 Round 4  adaptive hiding, retrained hunter that also knows the texture map
 Control  round 4 hunter on random hiding: the gain that is not specific to adaptive hiding
 Winner   round 4 minus control: above 0 means the hider should have stayed random
+Exploratory  round 4 minus round 1: our best hunter of adaptive hiding against our best hunter
+         of random hiding. Added after the first results, so it is not a prediction.
 
 The predictions are in PREDICTIONS.md and were written before the first run.
 """
@@ -24,7 +26,7 @@ from src.metrics import compare_auc
 from src.utils import load_config, load_gray, make_run_dir, seed_everything
 
 COMPARISONS = [("P1", "1", "2"), ("P2a", "2", "3"), ("P2b", "1", "3"), ("P3", "3", "4"),
-               ("control", "1", "control"), ("winner", "control", "4")]
+               ("control", "1", "control"), ("winner", "control", "4"), ("exploratory", "1", "4")]
 
 
 def masked_features(img, mask, filters=DEFAULT_FILTERS, T=3):

@@ -21,7 +21,7 @@ from src.metrics import segmentation_metrics
 from src.models.cnn import n_params
 from src.models.localizer import LOCALIZERS, weighted_bce
 from src.train_cnn import augment
-from src.utils import copy_config, load_config, load_gray, make_run_dir, seed_everything
+from src.utils import clear_outputs, copy_config, load_config, load_gray, make_run_dir, seed_everything
 
 
 def embed_region(img, rng, min_side=64, max_side=160):
@@ -121,6 +121,7 @@ def run(cfg, seed, cfg_path, do_test=False):
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     df = pd.read_csv(cfg["splits_csv"])
     run_dir = make_run_dir(cfg["results_dir"], cfg["name"], cfg, seed, cfg["splits_csv"])
+    clear_outputs(run_dir)
     copy_config(cfg_path, run_dir)
     tr = RegionDataset(covers_of(df, "train"), cfg, train=True, seed=seed)
     va = RegionDataset(covers_of(df, "val"), cfg)

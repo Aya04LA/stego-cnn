@@ -1,0 +1,12 @@
+{
+  "name": "CNN A2 (SRM filters + residual blocks)",
+  "file": "cnn.pt",
+  "sha256": "a60a1e195a112bf9b493b0f0f56f2cde38f90559740018a89d732ac5c0d39eb7",
+  "status": "preliminary",
+  "run": "QUICK run (3 epochs at most), seed 0, 2,000 BOSSbase images",
+  "trained_on": "100 % payload, random placement",
+  "chosen_by": "best validation AUC at 100 % payload",
+  "val_auc": 0.9946,
+  "test_auc": 0.9928,
+  "test_accuracy": 0.9667
+}

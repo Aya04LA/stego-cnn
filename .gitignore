@@ -2,6 +2,7 @@ data/
 data_smoke/
 results_smoke/
 *.pt
+!models/*.pt
 .venv/
 __pycache__/
 .pytest_cache/

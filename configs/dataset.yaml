@@ -1,7 +1,8 @@
 # Shared dataset spec (plan section 3). Same file in both repositories.
 raw_dir: data/raw          # BOSSbase 1.01 PGM files
 out_dir: data
-n_sources: 2000            # scale up once the pipeline works
+n_sources: 2000            # first 2,000 files in name order, not a random sample. Another
+                           # number moves images between splits: treat it as a new dataset
 crop: 256                  # center crop, never resize
 seed: 2026
 splits: {train: 0.70, val: 0.15, test: 0.15}
