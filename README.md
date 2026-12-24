@@ -6,7 +6,7 @@ detector, CNN detectors A0 → A1 → A2, and an optional localization model ada
 the encoder-decoder (Fals-Unet) idea of El Biach et al. (2021). The RNN track
 (chi-square, block features, LSTM/GRU, robustness) lives in Kaoutar's repository.
 
-**Live demos:** [CNN track](https://stego-cnn.streamlit.app) · [RNN track](https://appapppy-fzye79rncrk8qugws945nx.streamlit.app)  
+**Live demos:** [CNN track](https://stego-cnn.streamlit.app) · [RNN track](https://stego-rnn.streamlit.app)  
 **Train on Colab:** [notebooks/train_colab.ipynb](https://colab.research.google.com/github/Aya04LA/stego-cnn/blob/main/notebooks/train_colab.ipynb)
 
 | Research question | Answered here by |
