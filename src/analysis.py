@@ -10,6 +10,8 @@
 """
 import argparse
 import glob
+import json
+import re
 from pathlib import Path
 
 import numpy as np
@@ -77,11 +79,29 @@ def errors(runs, out):
     d[d.correct == 0].to_csv(out / "all_errors.csv", index=False)
 
 
+def check_same_settings(runs):
+    """Runs of one experiment may differ only in their seed (and in where files are)."""
+    seen = {}
+    for r in runs:
+        if not (r / "run.json").exists():
+            continue
+        meta = json.loads((r / "run.json").read_text(encoding="utf-8"))
+        cfg = {k: v for k, v in meta["config"].items()
+               if k not in ("seeds", "results_dir", "features_cache", "splits_csv")}
+        first = seen.setdefault(meta["name"], cfg)
+        if first != cfg:
+            keys = sorted(k for k in {*first, *cfg} if first.get(k) != cfg.get(k))
+            raise SystemExit(f"{meta['name']}: these runs have different settings ({', '.join(keys)}); "
+                             "do not average them")
+
+
 def table(runs, out):
-    rows = []
-    for r in finished_runs(runs):
+    rows, done = [], finished_runs(runs)
+    check_same_settings(done)
+    for r in done:
         m = pd.read_csv(r / "metrics.csv")
         m["run"] = r.name
+        m["experiment"] = re.sub(r"_s\d+$", "", r.name)  # cnn_a2 and cnn_a2_tuned stay apart
         if "payload" in m:  # localization runs have pixel scores, not one AUC per payload
             rows.append(m)
     if not rows:
@@ -94,7 +114,7 @@ def table(runs, out):
     if "placement" not in m:
         m["placement"] = "random"
     m["placement"] = m["placement"].fillna("random")  # runs that do not log it used random
-    g = (m.groupby(["model", "payload", "placement"])["final_auc"].agg(["mean", "std", "count"])
+    g = (m.groupby(["experiment", "model", "payload", "placement"])["final_auc"].agg(["mean", "std", "count"])
          .reset_index().rename(columns={"mean": "test_auc_mean", "std": "test_auc_std"}))
     g.to_csv(out, index=False)
     print(g.to_string(index=False))

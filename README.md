@@ -1,13 +1,99 @@
-# Image steganography & steganalysis: CNN track
+# Hidden in Pixels: finding data hidden in photos
 
-Part of a two-person DL + CV project. This repository holds **Aya's half** (CNN track):
-the shared LSB encoder/decoder, spatial CV analysis, a classical residual-histogram
-detector, CNN detectors A0 → A1 → A2, and an optional localization model adapted from
-the encoder-decoder (Fals-Unet) idea of El Biach et al. (2021). The RNN track
-(chi-square, block features, LSTM/GRU, robustness) lives in Kaoutar's repository.
+You can hide data in the last bit of each pixel, and nobody sees a difference. This project asks
+what a detector must look at to notice it.
 
-**Live demos:** [CNN track](https://stego-cnn.streamlit.app) · [RNN track](https://stego-rnn.streamlit.app)  
-**Train on Colab:** [notebooks/train_colab.ipynb](https://colab.research.google.com/github/Aya04LA/stego-cnn/blob/main/notebooks/train_colab.ipynb)
+**Main result:** a formula from 2003 beats everything we trained. When 10 % of the pixels are used, Sample
+Pairs Analysis reaches a test AUC of 0.953. Our best trained detector reaches 0.788, and it is a simple
+model, not a CNN. The CNNs had only short runs (one seed, at most 3 epochs per stage), so their scores
+are preliminary.
+
+![Data hidden in one square of a photo, and where two methods think it is](docs/where-is-it.png)
+
+**[Live demo](https://stego-cnn.streamlit.app/?lang=en)** (English and French) · [Kaoutar's demo](https://stego-rnn.streamlit.app) · [Train on Colab](https://colab.research.google.com/github/Aya04LA/stego-cnn/blob/main/notebooks/train_colab.ipynb)
+
+This is one half of a two-person project.
+
+* **Aya (this repository):** the residual-noise detector, three CNNs (A0, A1, A2), a network that maps
+  where data is hidden, and [the duel](#the-duel), where the hider adapts to the detector.
+* **Kaoutar ([stego-rnn](https://github.com/K40ut4r/stego-rnn)):** Sample Pairs Analysis, chi-square, and
+  recurrent networks (LSTM, GRU).
+
+## Results
+
+Test AUC on 300 BOSSbase images and their stego versions, random placement.
+
+| Model | 100 % | 50 % | 10 % | Status |
+|---|---|---|---|---|
+| **Sample Pairs Analysis (2003), no training** | **1.000** | **1.000** | **0.953** | no training |
+| Residual histograms + logistic regression | 0.9999 | 0.992 | 0.788 | no training seed, so no spread |
+| CNN A0 | 0.507 | 0.529 | 0.518 | **preliminary** |
+| CNN A1 | 0.957 | 0.895 | 0.639 | **preliminary** |
+| CNN A2 | 0.993 | 0.976 | 0.772 | **preliminary** |
+
+*Preliminary* = one seed, at most 3 epochs per stage. In these short runs the simple baseline is
+ahead of every CNN, though only just at 10 % (0.788 against 0.772). Full runs with 3 seeds have not been done, so these rows do not show the limit of the CNNs.
+
+**The strongest detector is not one of our networks.** Sample Pairs Analysis (Dumitrescu et al., 2003)
+is a formula made for LSB replacement. It needs no training and reaches 0.953 [0.935, 0.971] at 10 %,
+far above everything we trained (best: 0.788). Kaoutar implemented it, after the other results were
+known. When the hiding rule is known, the right statistic beats learning here. It says nothing
+about other rules, such as LSB matching, that this formula was not made for.
+
+### Finding where the data is
+
+Test photos with random bits in one rectangle (a quarter of the photos stay clean). Threshold and
+window were chosen on validation.
+
+| Method | Pixel F1 | MCC | Pixels marked in photos with nothing hidden | Status |
+|---|---|---|---|---|
+| Sample Pairs Analysis in a sliding window (Kaoutar's) | **0.833** | 0.793 | 1.6 % | no training |
+| FalsUNetLite | 0.604 | 0.504 | 16.4 % | **preliminary**, 3 epochs |
+| DilatedLocalizer | 0.494 | 0.360 | 27.5 % | **preliminary**, 3 epochs |
+
+Marking every pixel would give an F1 of about 0.32. The fourth column covers only the untouched photos.
+Marks just outside the rectangle are more common, and count against F1 and MCC. On the demo's photographer,
+Sample Pairs Analysis marks 4 % of the clean photo, and 8 % of the pixels around a medium square.
+
+### Results of the duel, residual hunter at 10 % payload
+
+| Round | Test AUC |
+|---|---|
+| 1. Random hiding | 0.788 |
+| 2. Hiding in texture, hunter not retrained | 0.517 |
+| 3. Hunter retrained | 0.551 |
+| 4. Hunter that also knows the texture map | 0.726 |
+| Control: round 4 hunter on random hiding | 0.765 |
+
+The hider puts the data in textured places; the hunter then adapts ([how it works](#the-duel)). We wrote our
+predictions [before the run](https://github.com/Aya04LA/stego-cnn/commit/c911805) and filled in the
+[results after it](https://github.com/Aya04LA/stego-cnn/commit/0796ddb). P1, P2 and P3 are confirmed
+(intervals in [PREDICTIONS.md](PREDICTIONS.md)).
+
+* **The planned "who wins" test:** for the informed hunter, texture hiding is slightly harder to
+  find than random hiding: -0.039 [-0.077, -0.001]. The interval almost touches 0.
+* **Exploratory, added after the results:** our best hunter of texture hiding (0.726) against our
+  best hunter of random hiding (0.788) gives -0.062 [-0.101, -0.023]. So for this hider, at this
+  payload and against our detectors, texture is still the safer place, but far less safe than
+  round 2 suggests.
+
+### The duel again, with Sample Pairs Analysis (exploratory, run after the predictions)
+
+| Hunter at 10 % payload | Random hiding | Hiding in texture |
+|---|---|---|
+| Whole image | 0.953 | 0.815 |
+| Textured quarter only | 0.658 | 0.910 |
+
+The story survives a much stronger hunter: texture hides the message (-0.138 [-0.156, -0.117]), and
+knowing the map recovers most of the loss. Best against best, texture is still a little safer:
+-0.044 [-0.069, -0.018].
+
+The test we had planned for "who wins" points the other way here. It compares the informed hunter on both
+kinds of hiding (0.910 against 0.658), so by that rule the hider should have stayed random. That hunter
+reads only the textured quarter, though, so it never sees most of a randomly hidden message. We therefore
+trust best against best more, and it only covers the hunters we tried.
+
+## What each part answers
 
 | Research question | Answered here by |
 |---|---|
@@ -15,7 +101,7 @@ the encoder-decoder (Fals-Unet) idea of El Biach et al. (2021). The RNN track
 | Q2. Do high-pass inputs help a CNN? | A0 (pixels) vs A1 (KV); A2 (SRM bank, residual blocks, larger network) as a package |
 | Q4. Do deep models beat classical steganalysis? | residual histograms + logistic regression vs CNNs |
 | **The duel:** can a hider use what the detector looks for? | `src/adaptive.py`, `src/duel.py`, [PREDICTIONS.md](PREDICTIONS.md) |
-| Where is the hidden data? (In progress: was a photo edited, and where?) | `src/localize.py`, `src/cv/sample_pairs.py`, `src/edits.py` |
+| Where is the hidden data? (Code only, no trained network yet: was a photo edited, and where?) | `src/localize.py`, `src/cv/sample_pairs.py`, `src/edits.py` |
 | Content analysis | accuracy on smooth vs textured images (`src/analysis.py errors`) |
 
 ## Quick start
@@ -83,7 +169,8 @@ src/
   analysis.py       figures, accuracy by payload x texture, mean +- std table
 app/                  demo site: examples, maps, hide, reveal, analyze, live explainer, short report
   i18n.py             French and English texts of the site
-  results.json        the numbers shown on the site (a test compares them with this README)
+  texts.py            French texts used only on this site
+  results.json        the numbers shown on the site (a test compares the detector scores with this README)
 models/               checkpoints used by the demo and their facts (*.json)
 configs/              one YAML per experiment
 tests/                pytest: stego round-trips, split leakage, metrics, model shapes, overfit
@@ -132,7 +219,7 @@ cross-entropy of their eq. (1) with weights from the training masks; and their m
 7×7 stride-2 stem + max-pool, and start from fixed SRM residuals at full resolution. The
 paper reports that pretraining helps for forgeries. We expect it, and early downsampling, to
 suit a ±1 change less well, but we did not test this.
-The plan's `DilatedLocalizer` (no downsampling) is the baseline to compare against.
+`DilatedLocalizer` (no downsampling) is the baseline to compare against.
 
 ## Tradeoffs and limitations
 * The CNN sees pixels; Kaoutar's RNN sees hand-made block features. The comparison is
@@ -150,69 +237,6 @@ The plan's `DilatedLocalizer` (no downsampling) is the baseline to compare again
 * Grad-CAM shows which regions influenced the score, not where the message is.
 * The smooth/textured threshold is the median texture score of validation covers.
 
-## Results
-
-Test AUC on 300 BOSSbase images and their stego versions, random placement.
-
-| Model | 100 % | 50 % | 10 % | Status |
-|---|---|---|---|---|
-| **Sample Pairs Analysis (2003), no training** | **1.000** | **1.000** | **0.953** | no training |
-| Residual histograms + logistic regression | 0.9999 | 0.992 | 0.788 | no training seed, so no spread |
-| CNN A0 | 0.507 | 0.529 | 0.518 | **preliminary** |
-| CNN A1 | 0.957 | 0.895 | 0.639 | **preliminary** |
-| CNN A2 | 0.993 | 0.976 | 0.772 | **preliminary** |
-
-*Preliminary* = one seed, at most 3 epochs per stage. In these short runs the simple baseline is
-ahead of every CNN. The full runs (3 seeds, mean ± std) will replace these rows.
-
-**The strongest detector is not one of our networks.** Sample Pairs Analysis (Dumitrescu et al., 2003)
-is a formula made for LSB replacement. It needs no training and reaches 0.953 [0.935, 0.971] at 10 %,
-far above everything we trained (best: 0.788). We added it after the other results, when a review
-asked for it. When the hiding rule is known, the right statistic beats learning here. It says nothing
-about other rules, such as LSB matching, that this formula was not made for.
-
-### Finding where the data is
-
-Test photos with random bits in one rectangle (a quarter of the photos stay clean). Threshold and
-window were chosen on validation.
-
-| Method | Pixel F1 | MCC | Clean pixels wrongly marked | Status |
-|---|---|---|---|---|
-| Sample Pairs Analysis in a sliding window (ours) | **0.833** | 0.793 | 1.6 % | no training |
-| FalsUNetLite | 0.604 | 0.504 | 16.4 % | **preliminary**, 3 epochs |
-| DilatedLocalizer | 0.494 | 0.360 | 27.5 % | **preliminary**, 3 epochs |
-
-Marking every pixel would give an F1 of about 0.32.
-
-### The duel, residual hunter at 10 % payload
-
-| Round | Test AUC |
-|---|---|
-| 1. Random hiding | 0.788 |
-| 2. Hiding in texture, hunter not retrained | 0.517 |
-| 3. Hunter retrained | 0.551 |
-| 4. Hunter that also knows the texture map | 0.726 |
-| Control: round 4 hunter on random hiding | 0.765 |
-
-P1, P2 and P3 are confirmed (intervals in [PREDICTIONS.md](PREDICTIONS.md)).
-
-* **The planned "who wins" test:** for the informed hunter, texture hiding is slightly harder to
-  find than random hiding: -0.039 [-0.077, -0.001]. The interval almost touches 0.
-* **Exploratory, added after the results:** our best hunter of texture hiding (0.726) against our
-  best hunter of random hiding (0.788) gives -0.062 [-0.101, -0.023]. So for this hider, at this
-  payload and against our detectors, texture is still the safer place, but far less safe than
-  round 2 suggests.
-
-### The duel again, with Sample Pairs Analysis (exploratory, run after the predictions)
-
-| Hunter at 10 % payload | Random hiding | Hiding in texture |
-|---|---|---|
-| Whole image | 0.953 | 0.815 |
-| Textured quarter only | 0.658 | 0.910 |
-
-The story survives a much stronger hunter: texture hides the message (-0.138 [-0.156, -0.117]), and
-knowing the map recovers most of the loss. Best against best, texture is still a little safer:
--0.044 [-0.069, -0.018].
 ## Deploying the demo
 Live at https://stego-cnn.streamlit.app (French first, `?lang=en` for English). Streamlit Community Cloud (free): new app → this repository → `app/streamlit_app.py`.
 `requirements.txt` installs CPU torch. The score comes from `models/cnn.pt`, a **preliminary** A2
@@ -227,5 +251,5 @@ described in `models/card.json`; set `STEGO_CNN_CKPT` to try another checkpoint.
   Tang et al. (2014); Denemark et al. (2014): detectors that know the likely positions.
 * Dumitrescu, Wu & Wang (2003), *Detection of LSB steganography via sample pair analysis*.
 * Westfeld & Pfitzmann (1999); Fridrich & Kodovsky (2012, SRM); Ye, Ni & Yi (2017);
-  Boroumand, Chen & Fridrich (2019, SRNet). Check each reference before citing.
+  Boroumand, Chen & Fridrich (2019, SRNet).
 * Dataset: BOSSbase 1.01 (not redistributed here).

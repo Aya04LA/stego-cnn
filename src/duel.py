@@ -69,6 +69,8 @@ def run(cfg, seed=0):
     seed_everything(seed)
     df = pd.read_csv(cfg["splits_csv"])
     run_dir = make_run_dir(cfg["results_dir"], cfg["name"], cfg, seed, cfg["splits_csv"])
+    for old in ("rounds.csv", "comparisons.csv", "test_scores.csv"):  # never old scores by new settings
+        (run_dir / old).unlink(missing_ok=True)
     F = extract(df, cfg["payloads"])
     test_ids = sorted(df[(df.split == "test") & (df.label == 0)].source_id)  # row order of F
     rounds, comps, scores = [], [], []

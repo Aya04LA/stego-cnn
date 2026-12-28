@@ -19,7 +19,7 @@ from sklearn.svm import LinearSVC
 
 from src.filters import SRM_BANK, residual
 from src.metrics import choose_threshold, detection_metrics
-from src.utils import load_config, load_gray, make_run_dir, seed_everything
+from src.utils import clear_outputs, load_config, load_gray, make_run_dir, seed_everything
 
 DEFAULT_FILTERS = ("kv", "d1_h", "d1_v", "d2_h", "d2_v")
 
@@ -63,6 +63,7 @@ def run(cfg, seed):
     seed_everything(seed)
     df = pd.read_csv(cfg["splits_csv"])
     run_dir = make_run_dir(cfg["results_dir"], cfg["name"], cfg, seed, cfg["splits_csv"])
+    clear_outputs(run_dir)
     kw = dict(filters=tuple(cfg.get("filters", DEFAULT_FILTERS)), T=int(cfg.get("T", 3)))
     rows = []
     for payload in cfg["payloads"]:

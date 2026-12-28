@@ -39,6 +39,32 @@ def test_embed_region_mask():
     assert 64 * 64 <= mask.sum() <= 160 * 160
 
 
+def test_gradcam_is_right_when_visitors_overlap():
+    """The demo shares one model between sessions."""
+    from concurrent.futures import ThreadPoolExecutor
+    torch.manual_seed(0)
+    model = build_model("A2").eval()
+    images = [np.random.default_rng(i).integers(0, 255, (96, 96), np.uint8) for i in range(6)]
+    alone = [gradcam(model, im)[1] for im in images]
+    with ThreadPoolExecutor(3) as pool:
+        together = [cam for _, cam in pool.map(lambda im: gradcam(model, im), images)]
+    for a, b in zip(alone, together):
+        assert np.allclose(a, b, atol=1e-4)
+
+
+def test_localizer_mask_turns_with_its_image(tmp_path):
+    """Data augmentation must flip the photo and the true area together."""
+    from src.localize import RegionDataset
+    from PIL import Image
+    flat = tmp_path / "flat.png"
+    Image.fromarray(np.full((192, 192), 100, np.uint8)).save(flat)  # any 101 is hidden data
+    ds = RegionDataset([("a", str(flat))], {"clean_fraction": 0}, train=True)
+    for _ in range(12):
+        img, mask = (t.numpy().squeeze() for t in ds[0])
+        assert not (img != 100)[mask == 0].any()
+        assert 0.4 < (img != 100)[mask == 1].mean() < 0.6
+
+
 def test_gradcam_runs():
     m = build_model("A1")
     img = np.random.default_rng(0).integers(0, 256, (64, 64)).astype(np.uint8)

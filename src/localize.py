@@ -133,7 +133,8 @@ def summarize(probs, masks, thr):
     out = {}
     if stego.any():
         m = segmentation_metrics(masks[stego], probs[stego] >= thr)
-        out.update(pixel_f1=m["f1"], pixel_iou=m["iou"], pixel_mcc=m["mcc"])
+        out.update(pixel_f1=m["f1"], pixel_iou=m["iou"], pixel_mcc=m["mcc"],
+                   outside_fp_pixel_rate=m["fp_rate"])  # marked outside the area, same photos
     if (~stego).any():
         out["clean_fp_pixel_rate"] = float((probs[~stego] >= thr).mean())
     return out
@@ -186,7 +187,7 @@ def probability_map(model, img, tile=256, margin=32):
 
 def load_localizer(path):
     """(model, checkpoint) from a localizer.pt file, ready to use on the CPU."""
-    ck = torch.load(path, map_location="cpu")
+    ck = torch.load(path, map_location="cpu", weights_only=True)
     model = LOCALIZERS[ck["model"]](**ck.get("model_kw", {}))
     model.load_state_dict(ck["state"])
     return model.eval(), ck

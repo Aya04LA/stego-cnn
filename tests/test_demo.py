@@ -84,7 +84,7 @@ def test_app_example_button():
     next(b for b in app.button if b.label == "Hide and detect").click().run()
     assert not app.exception
     says = [m.value for m in app.metric if m.label.endswith("says")]
-    assert says == ["cover", "stego"]
+    assert says == ["clean", "hidden data"]
 
 
 def test_uploads_that_cannot_be_used_are_refused():
@@ -195,6 +195,18 @@ def test_report_page_numbers_match_the_readme():
                 checked += 1
     assert checked >= 4
 
+    def row(start):
+        return next([c.strip(" *") for c in l.strip("|").split("|")] for l in readme.splitlines() if l.startswith("| " + start))
+
+    for r, start in zip(d["where"], ("Sample Pairs Analysis in a sliding", "FalsUNetLite", "DilatedLocalizer")):
+        cells = row(start)
+        assert (float(cells[1]), float(cells[3].rstrip(" %"))) == (r["f1"], round(100 * r["false_marks"], 1)), start
+    residual, pairs = d["duel_10"]["Residual statistics"], d["duel_10"]["Sample Pairs Analysis"]
+    assert [float(row(s)[1]) for s in ("1. Random", "2. Hiding", "4. Hunter")] == [
+        residual["random"], residual["surprised"], residual["informed"]]
+    assert [float(c) for c in row("Whole image")[1:3]] == [pairs["random"], pairs["surprised"]]
+    assert float(row("Textured quarter")[2]) == pairs["informed"]
+
 
 def test_app_report_tab():
     app = site()
@@ -254,6 +266,7 @@ def test_every_translation_keeps_its_values():
     sys.path.insert(0, str(ROOT / "app"))
     pytest.importorskip("streamlit")
     from i18n import FR
+    import texts  # noqa: F401  (this site's own sentences)
     fields = lambda t: sorted(f"{n}:{spec}" for _, n, spec, _ in string.Formatter().parse(t) if n)
     for en, fr in FR.items():
         assert fields(en) == fields(fr), en
@@ -265,3 +278,38 @@ def test_link_can_choose_english():
     app.query_params["lang"] = "en"
     app.run()
     assert app.radio(key="lang").value == "English" and "Hidden data" in app.title[0].value
+
+
+def test_language_stays_in_the_link():
+    app = site("English")
+    assert "en" in app.query_params["lang"]
+    app.radio(key="lang").set_value("Français").run()
+    assert "fr" in app.query_params["lang"]
+
+
+def test_app_says_when_a_message_is_empty_or_too_small_to_notice(monkeypatch):
+    pytest.importorskip("streamlit.testing.v1")
+    import io
+    import streamlit as st
+    photo = (ROOT / "app" / "examples" / "brick.png").read_bytes()
+    monkeypatch.setattr(st, "file_uploader", lambda *a, key=None, **k: io.BytesIO(photo) if key == "hide_up" else None)
+    app = site()
+    click(app, "Hide message")
+    assert any("Write a message first" in w.value for w in app.warning)
+    app.text_area[0].set_value("hello").run()
+    click(app, "Hide message")
+    assert not app.warning
+    assert any("0.21%" in m.value for m in app.markdown)  # (5 + 12) x 8 bits in 65,536 pixels
+    assert any("miss a message this small" in i.value for i in app.info)
+
+
+def test_analyze_explains_two_answers_that_disagree(monkeypatch):
+    """The CNN raises a false alarm on the clean coffee photo; Sample Pairs does not."""
+    pytest.importorskip("streamlit.testing.v1")
+    import io
+    import streamlit as st
+    files = {}
+    monkeypatch.setattr(st, "file_uploader", lambda *a, key=None, **k: io.BytesIO(files[key]) if key in files else None)
+    for photo, sentence in (("coffee.png", "disagree"), ("brick.png", "does not prove")):
+        files["an_up"] = (ROOT / "app" / "examples" / photo).read_bytes()
+        assert any(sentence in m.value for m in site().markdown), photo

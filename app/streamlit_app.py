@@ -1,4 +1,4 @@
-"""Demo app (plan section 10), CNN side.
+"""Demo app, CNN side.
 
     streamlit run app/streamlit_app.py
 
@@ -26,6 +26,7 @@ from src.demo import (EXAMPLES, PAYLOADS, found, hide_in_area, hide_random, load
                       load_example, model_view, outcome, outline, read_photo, tint, verdict)
 from src.edits import make_edit  # noqa: E402
 from src.stego import capacity, decode, encode  # noqa: E402
+import texts  # noqa: E402,F401  (adds this site's own sentences to the French texts)
 from i18n import _, choice_names, choose_language, fill, french  # noqa: E402
 
 CKPT = Path(os.environ.get("STEGO_CNN_CKPT") or ROOT / "models" / "cnn.pt")
@@ -71,7 +72,13 @@ p, li, label { line-height: 1.5; }
 
 
 PHOTOS = ["png", "pgm", "bmp", "tif", "tiff", "jpg", "jpeg"]
-MIN_PIXELS = 200  # the header and CRC need 96 bits
+PHOTO_LIMIT = 13_000_000  # pixels: a 12-megapixel phone photo fits; larger ones use too much memory
+OVERHEAD = 12  # bytes added to each message: 8 before it, and a 4-byte check after it
+MIN_PIXELS = 200  # those need 96 bits
+# The brick wall comes first: on the photographer the detector starts with a false alarm.
+CLEARLY_USED = 0.1  # Sample Pairs share from which we speak of hidden data; clean examples stay under 0.07
+EXAMPLE_ORDER = ["Brick wall", "Photographer", "Gravel (hard case)"]
+VERDICTS = {"cover": "clean", "stego": "hidden data"}  # plain words for the usual terms
 KEY = 42  # fixed: it spreads the message over the photo, and both tabs must agree on it
 
 
@@ -85,9 +92,23 @@ def upload(label, key, types, note="Converted to grayscale."):
     except ValueError as e:
         st.error(_(str(e)))
         return None
+    if img.size > PHOTO_LIMIT:
+        st.error(_("This image is too large. Use one of 12 megapixels at most."))
+        return None
     if converted:
         st.info(_(note))
     return img
+
+
+@st.cache_data(max_entries=8, show_spinner=False)  # the page reruns at every click in any tab
+def reveal_message(img):
+    return decode(img, KEY)
+
+
+def is_jpeg(key):
+    """Was the file chosen in this picker a JPEG?"""
+    name = getattr(st.session_state.get(key), "name", "")
+    return name.lower().endswith((".jpg", ".jpeg"))
 
 
 def show_map(col, title, img, strength, truth, marked):
@@ -109,6 +130,22 @@ def show_page(page):
         html(page, height=860, scrolling=True)
 
 
+def reading(cnn_flags, share, too_textured):
+    """One sentence on what the two answers mean together. ``share`` comes from Sample Pairs."""
+    if too_textured:
+        return ("This photo looks like noise almost everywhere, so Sample Pairs Analysis cannot "
+                "be trusted on it.")
+    if cnn_flags and share < CLEARLY_USED:
+        return ("**The two methods disagree.** Sample Pairs Analysis made fewer mistakes in our tests, so "
+                "this is probably a false alarm of the CNN, or a very small message.")
+    if share >= CLEARLY_USED and not cnn_flags:
+        return ("**The two methods disagree.** Sample Pairs Analysis made fewer mistakes in our tests, so "
+                "this photo may well carry hidden data that the CNN missed.")
+    if cnn_flags:
+        return "**The two methods agree:** this photo probably carries hidden data."
+    return "Neither method sees anything. **This does not prove that nothing is hidden:** small messages escape both."
+
+
 def png_bytes(arr):
     buf = io.BytesIO()
     Image.fromarray(arr).save(buf, format="PNG")
@@ -119,7 +156,7 @@ def png_bytes(arr):
 def load_cnn(path):
     import torch
     from src.models.cnn import build_model
-    ck = torch.load(path, map_location="cpu")
+    ck = torch.load(path, map_location="cpu", weights_only=True)
     m = build_model(ck["model"])
     m.load_state_dict(ck["state"])
     m.eval()
@@ -155,11 +192,22 @@ def cnn_score(img):
         return float(model(x).item()), ck["threshold"]
 
 
+def says(col, score, thr):
+    """The detector's answer in plain words, and what the numbers under it mean."""
+    col.metric(fill("{model} says", model="CNN"), _(VERDICTS[verdict(score, thr)]))
+
+
+def score_note(col, score, thr):
+    col.caption(fill("Score {score:+.2f}, threshold {thr:+.2f}", score=score, thr=thr) + ". "
+                + _("At the threshold or above, the answer is “hidden data”. The score is not a probability."))
+
+
 choose_language()
+st.query_params["lang"] = "fr" if french() else "en"  # so a reload or a shared link keeps the language
 st.title(_("Hidden data in photos: Aya’s detectors"))
-st.markdown(_('<div class="note">Experimental detector, tested only on LSB replacement in '
-            'grayscale 256×256 BOSSbase-style images. Messages are <b>not</b> encrypted: '
-            'anyone with this app can read them.</div>'), unsafe_allow_html=True)
+st.write(_("A photo can carry a message that nobody can see. This site hides one, then asks detectors to "
+           "find it: the networks that Aya built, and a formula from 2003 that Kaoutar programmed. "
+           "**So far, the formula wins.**"))
 
 names = ["Try an example", "Where is it?", "Edited photo?", "Hide", "Reveal", "Analyze",
          "How it works", "Report"]
@@ -172,7 +220,7 @@ with example:
     st.write(_("Pick a photo and a message size. The app hides **random data**, as in our "
              "experiments, then asks the detector about both versions."))
     c1, c2 = st.columns(2)
-    name = c1.radio(_("Photo"), list(EXAMPLES), key="photo", format_func=choice_names())
+    name = c1.radio(_("Photo"), EXAMPLE_ORDER, key="photo", format_func=choice_names())
     size = c2.radio(_("Share of the pixels used"), list(PAYLOADS), horizontal=True)
     if st.button(_("Hide and detect"), type="primary"):
         cover = load_example(ROOT / "app" / "examples", name)
@@ -182,21 +230,22 @@ with example:
             for col, (img, is_stego, title) in zip(st.columns(2), results):
                 col.image(img, caption=title, clamp=True, width="stretch")
                 score, thr = cnn_score(img)
-                col.metric(fill("{model} says", model="CNN"), _(verdict(score, thr)))
+                says(col, score, thr)
                 col.write(_(outcome(score, thr, is_stego).capitalize()))
-                col.caption(fill("Score {score:+.2f}, threshold {thr:+.2f}", score=score, thr=thr))
+                score_note(col, score, thr)
         st.download_button(_("Download the image with hidden data"), png_bytes(stego),
                            "example_stego.png", "image/png", on_click="ignore")
         st.caption(_("Upload it in the Analyze tab here, or in the other track's demo."))
     st.caption(_("These photos are not from BOSSbase, so mistakes are expected and shown as they "
                "are. The model was trained on full images (100 %): it often misses smaller messages. "
                "Gravel already looks like noise, which makes it hard."))
+    st.caption(_("On the photographer, the detector raises a false alarm on the original too."))
 
 with where:
     st.write(_("The app hides random data in **one square** of the photo. The methods below do not know "
              "where: they get only the changed photo."))
     c1, c2 = st.columns(2)
-    name = c1.radio(_("Photo"), list(EXAMPLES), key="where_photo", format_func=choice_names())
+    name = c1.radio(_("Photo"), EXAMPLE_ORDER, key="where_photo", format_func=choice_names())
     side = AREAS[c2.radio(_("Size of the area"), list(AREAS), index=1, horizontal=True, key="area",
                           format_func=choice_names())]
     if st.button(_("Hide and find"), type="primary"):
@@ -275,6 +324,7 @@ if EDITS.exists():
         edited_tab()
 
 with hide:
+    st.caption(_("The message is **not** encrypted: anyone with this site can read it."))
     msg = st.text_area(_("Message"))
     img = upload(_("Cover image"), "hide_up", PHOTOS)
     if img is not None:
@@ -284,13 +334,21 @@ with hide:
             st.caption(fill("Capacity: {n:,} bytes", n=capacity(img)).replace(",", " " if french() else ","))
         if img.size >= MIN_PIXELS and st.button(_("Hide message")):
             try:
-                out = encode(img, msg.encode("utf-8"), KEY)
+                out = encode(img, msg.encode("utf-8"), KEY) if msg else None
             except ValueError as e:
                 st.error(_(str(e)))
-            else:
+                out = None
+            if not msg:
+                st.warning(_("Write a message first."))
+            if out is not None:
                 c1, c2 = st.columns(2)
                 c1.image(img, caption=_("Before"), clamp=True, width="stretch")
                 c2.image(out, caption=_("After: the message is inside"), clamp=True, width="stretch")
+                used = (len(msg.encode("utf-8")) + OVERHEAD) * 8 / img.size
+                st.write(fill("This message uses **{v:.2%}** of the pixels.", v=used))
+                if used < min(PAYLOADS.values()):
+                    st.info(_("Our detectors were tested on photos where at least 10 % of the pixels are used. "
+                              "Expect them to miss a message this small."))
                 st.caption(_("Send the PNG as a file: messaging apps recompress images, which "
                            "destroys the message."))
                 st.download_button(_("Download stego PNG"), png_bytes(out), "stego.png", "image/png",
@@ -300,7 +358,7 @@ with reveal:
     img = upload(_("Stego PNG"), "rev_up", ["png"],
                  "Image was not grayscale; converted, which may destroy the message.")
     if img is not None:
-        result = decode(img, KEY) if img.size >= MIN_PIXELS else None
+        result = reveal_message(img) if img.size >= MIN_PIXELS else None
         if result is None:  # never `if not result`: b"" is a valid empty message
             st.error(_("No message hidden with this app was found."))
         else:
@@ -308,35 +366,44 @@ with reveal:
             st.code(result.decode("utf-8", errors="replace") or _("(empty message)"))
 
 with analyze:
-    img = upload(_("Image to analyze"), "an_up", PHOTOS[:5])
+    st.caption(_("PNG files keep hidden data. JPEG compression destroys it."))
+    img = upload(_("Image to analyze"), "an_up", PHOTOS)
     if img is not None:
+        if is_jpeg("an_up"):
+            st.warning(_("This is a JPEG, so data hidden our way cannot have survived in it. If a detector "
+                         "answers “hidden data” below, it is a false alarm."))
+        crop = model_view(img)
+        if crop is not None and crop.shape != img.shape:
+            st.info(_("Everything below looks at the central 256×256 pixels, the size used in training."))
+            img = crop  # the rest of a large photo is not needed
         res = np.abs(residual(img, KV))
         c1, c2, c3 = st.columns(3)
         c1.image(img, caption=_("The image"), clamp=True, width="stretch")
         c2.image(bit_plane(img), caption=_("Last bits only"), clamp=True, width="stretch")
         c3.image(np.clip(res * 40, 0, 255).astype(np.uint8), caption=_("After the KV filter (×40)"), clamp=True, width="stretch")
-        st.caption(fill("Median local variance (texture): {v:.1f}", v=np.median(local_variance(img))))
+        st.caption(fill("Median local variance (texture): {v:.1f}", v=np.median(local_variance(img)))
+                   + ". " + _("The more texture, the harder it is to see hidden data. The KV filter removes the "
+                              "picture and keeps the noise. The CNN starts with filters of this kind."))
 
-        crop = model_view(img)
         if crop is None:
             st.warning(fill("The {model} needs an image of at least 256×256 pixels.", model="CNN"))
         else:
             from src.gradcam import gradcam
-            if crop.shape != img.shape:
-                st.info(fill("The {model} looks at the central 256×256 pixels, as in training.", model="CNN"))
             with st.spinner(_("Asking the CNN…")):
                 model, ck = load_cnn(str(CKPT))
                 score, cam = gradcam(model, crop)
+            um, reliable = usage_map(crop, with_reliable=True)
+            share = min(max(usage(crop), 0), 1)
             c1, c2 = st.columns(2)
-            c1.metric(fill("{model} says", model="CNN"), _(verdict(score, ck["threshold"])))
-            c1.caption(fill("Score {score:+.2f}, threshold {thr:+.2f}", score=score, thr=ck["threshold"]))
+            says(c1, score, ck["threshold"])
+            score_note(c1, score, ck["threshold"])
             if CKPT == ROOT / "models" / "cnn.pt":
                 c1.caption(model_note())
+            c2.metric(_("Sample Pairs Analysis: estimated share of pixels used"), fill("{v:.0%}", v=share))
+            c2.caption(_("On a clean photo this is often a few percent, not exactly 0."))
+            st.write(_(reading(score >= ck["threshold"], share, reliable.mean() < 0.5)))
             st.caption(_("The CNN learned from BOSSbase photos only. On other photos, and on photos that "
                        "were once JPEG files, false alarms are common."))
-            st.metric(_("Sample Pairs Analysis: estimated share of pixels used"),
-                      fill("{v:.0%}", v=min(max(usage(crop), 0), 1)))
-            um, reliable = usage_map(crop, with_reliable=True)
             c1, c2 = st.columns(2)
             c1.image(tint(crop, um * (um >= MAP_THRESHOLD)), caption=_("Where data seems to be (red)"), width="stretch")
             c2.image(tint(crop, ~reliable, color=(120, 120, 120)),
@@ -351,3 +418,7 @@ with how:
 with report:
     from report_page import show_report
     show_report()
+
+st.divider()
+st.caption(_("Experimental detectors, tested only on data hidden by replacing the last bit (LSB) of grayscale "
+             "256×256 photos from BOSSbase."))

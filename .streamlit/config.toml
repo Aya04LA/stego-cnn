@@ -5,3 +5,6 @@ backgroundColor = "#ffffff"
 secondaryBackgroundColor = "#f4f4f2"
 textColor = "#10131a"
 font = "serif"
+
+[server]
+maxUploadSize = 50  # MB; the app itself refuses photos over 13 million pixels

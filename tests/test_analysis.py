@@ -53,3 +53,44 @@ def test_report_figures(tmp_path, monkeypatch):
     assert {p.name for p in (tmp_path / "f").iterdir()} == {
         "bit_planes.png", "srm_residuals.png", "texture_map.png", "cooccurrence.png",
         "localization_example.png"}
+
+
+def _fake_run(folder, name, seed, auc, **config):
+    import json
+    run = folder / f"{name}_s{seed}"
+    run.mkdir()
+    pd.DataFrame([{"model": "A2", "payload": 0.1, "test_auc": auc}]).to_csv(run / "metrics.csv", index=False)
+    (run / "run.json").write_text(json.dumps({"name": name, "splits_sha": "x", "config": config}))
+
+
+def test_table_averages_seeds_only(tmp_path):
+    import pytest
+    _fake_run(tmp_path, "cnn_a2", 0, 0.9, lr=1e-3)
+    _fake_run(tmp_path, "cnn_a2", 1, 0.7, lr=1e-3)
+    _fake_run(tmp_path, "cnn_a2_tuned", 0, 0.5, lr=1e-2)
+    out = tmp_path / "t.csv"
+    table([tmp_path / "*_s*"], out)
+    got = pd.read_csv(out).set_index("experiment")
+    assert np.isclose(got.test_auc_mean["cnn_a2"], 0.8) and got["count"]["cnn_a2"] == 2
+    assert got["count"]["cnn_a2_tuned"] == 1
+    _fake_run(tmp_path, "cnn_a2", 2, 0.1, lr=1e-1)
+    with pytest.raises(SystemExit, match="lr"):
+        table([tmp_path / "*_s*"], out)
+
+
+def test_interrupted_classical_run_leaves_no_old_scores(tmp_path, monkeypatch):
+    import pytest
+    from src.build_dataset import build
+    from src.cv import classical
+    build({"out_dir": str(tmp_path), "seed": 0, "crop": 64, "payloads": [1.0], "placements": ["random"],
+           "splits": {"train": 0.5, "val": 0.25, "test": 0.25}}, synthetic=8)
+    cfg = {"name": "c", "results_dir": str(tmp_path / "r"), "splits_csv": str(tmp_path / "splits.csv"), "payloads": [1.0]}
+    classical.run(cfg, 0)
+    assert (tmp_path / "r" / "c_s0" / "metrics.csv").exists()
+
+    def stop(*a, **k):
+        raise KeyboardInterrupt
+    monkeypatch.setattr(classical, "make_model", stop)
+    with pytest.raises(KeyboardInterrupt):
+        classical.run({**cfg, "C": 1e-6}, 0)
+    assert not (tmp_path / "r" / "c_s0" / "metrics.csv").exists()

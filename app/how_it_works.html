@@ -73,7 +73,7 @@ ol.plan{padding:0;margin:18px 0 0;list-style:none;display:grid;grid-template-col
 
 <section class="band soft" id="picture"><div class="in">
 <h2>The big picture</h2>
-<p>One question: <b>what must we look at to notice something invisible?</b> Aya removes the picture and studies the noise that is left. Kaoutar ignores the picture and counts pixel values. Both use the same photos, so the comparison is fair.</p>
+<p>One question: <b>what must we look at to notice something invisible?</b> Aya removes the picture and studies the noise that is left. Kaoutar ignores the picture and counts pixel values. Both use the same photos. They still differ in what they read and in the model, so this compares two whole methods.</p>
 <div class="flow"><div class="row" id="common"></div>
 <div class="lane ap"><h3 class="ta">Aya: look at the image</h3><div class="row" id="fa"></div></div>
 <div class="lane kp"><h3 class="tk">Kaoutar: count the pixels</h3><div class="row" id="fk"></div></div></div>
@@ -105,7 +105,7 @@ ol.plan{padding:0;margin:18px 0 0;list-style:none;display:grid;grid-template-col
 <div class="two"><div><h3>Which tool does what</h3><table><tbody id="tools"></tbody></table></div>
 <div><h3>How we keep it honest</h3>
 <p><b>2,000 photos</b> from BOSSbase, cut to 256×256 in the centre and never resized: resizing would erase the traces.</p>
-<p><b>1,400 to train, 300 to choose settings, 300 to test.</b> A photo and all its versions stay in the same group, so nothing leaks.</p>
+<p><b>1,400 to train, 300 to choose settings, 300 to test.</b> A photo and all its versions stay in the same group. We did not check whether two different photos show almost the same scene.</p>
 <p><b>Thresholds are chosen on validation,</b> then frozen.</p>
 <p><b>Predictions written first.</b> For the duel, we wrote what we expected, and the rule to judge it, before the run.</p></div></div>
 <h3 style="margin-top:30px">Where to find each step</h3><table class="stack"><thead><tr><th>Step</th><th>File</th><th>Function</th><th>Who</th></tr></thead><tbody id="map"></tbody></table></div></section>
