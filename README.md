@@ -101,7 +101,7 @@ trust best against best more, and it only covers the hunters we tried.
 | Q2. Do high-pass inputs help a CNN? | A0 (pixels) vs A1 (KV); A2 (SRM bank, residual blocks, larger network) as a package |
 | Q4. Do deep models beat classical steganalysis? | residual histograms + logistic regression vs CNNs |
 | **The duel:** can a hider use what the detector looks for? | `src/adaptive.py`, `src/duel.py`, [PREDICTIONS.md](PREDICTIONS.md) |
-| Where is the hidden data? (Code only, no trained network yet: was a photo edited, and where?) | `src/localize.py`, `src/cv/sample_pairs.py`, `src/edits.py` |
+| Where is the hidden data? And was a photo edited, and where? (trained here, shown in [stego-edits](https://github.com/Aya04LA/stego-edits)) | `src/localize.py`, `src/cv/sample_pairs.py`, `src/edits.py` |
 | Content analysis | accuracy on smooth vs textured images (`src/analysis.py errors`) |
 
 ## Quick start

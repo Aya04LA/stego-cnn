@@ -132,4 +132,4 @@ def test_tiles_give_the_same_map_as_one_pass():
     with torch.no_grad():
         whole = torch.sigmoid(model(torch.from_numpy(img.astype(np.float32))[None, None]))[0].numpy()
     tiles = localize.probability_map(model, img)
-    assert np.allclose(tiles[32:-32, 32:-32], whole[32:-32, 32:-32], atol=1e-5)
+    assert np.allclose(tiles, whole, atol=1e-5)  # up to the edges of the photo

@@ -165,23 +165,29 @@ def summarize_edits(probs, masks, thr, image_thr, info):
     return out
 
 
+def _starts(length, tile, step):
+    """Where the tiles begin: every ``step`` pixels, the last one flush with the edge."""
+    return [*range(0, length - tile, step), length - tile]
+
+
 @torch.no_grad()
-def probability_map(model, img, tile=256, margin=32):
+def probability_map(model, img, tile=256, margin=56):
     """Probability per pixel for an image of any size, computed in overlapping tiles.
 
-    The tiles overlap by ``margin`` pixels on each side so that no seam shows."""
+    Tiles stay inside the photo: a mirrored border would look like an edit. The network sees
+    about 50 pixels around each point, so ``margin`` pixels are dropped where two tiles meet.
+    Only a side shorter than one tile is completed with its mirror image."""
     model.eval()
     h, w = img.shape
+    big = cv2.copyMakeBorder(img, 0, max(tile - h, 0), 0, max(tile - w, 0), cv2.BORDER_REFLECT)
+    out = np.zeros(big.shape, np.float32)
     step = tile - 2 * margin
-    big = cv2.copyMakeBorder(img, margin, margin + step, margin, margin + step, cv2.BORDER_REFLECT)
-    if h == w == tile:  # the training size: one pass, exactly as in the tests
-        return torch.sigmoid(model(torch.from_numpy(img.astype(np.float32))[None, None]))[0].numpy()
-    out = np.zeros((h + step, w + step), np.float32)
-    for y in range(0, h, step):
-        for x in range(0, w, step):
+    for y in _starts(big.shape[0], tile, step):
+        for x in _starts(big.shape[1], tile, step):
             t = big[y:y + tile, x:x + tile].astype(np.float32)
             p = torch.sigmoid(model(torch.from_numpy(t)[None, None]))[0].numpy()
-            out[y:y + step, x:x + step] = p[margin:margin + step, margin:margin + step]
+            top, left = margin if y else 0, margin if x else 0
+            out[y + top:y + tile, x + left:x + tile] = p[top:, left:]
     return out[:h, :w]
 
 
